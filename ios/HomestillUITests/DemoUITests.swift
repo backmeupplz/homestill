@@ -23,6 +23,18 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(label.contains("On · 2"), label) // ~25% came back from the server as the live state
     }
 
+    /// The tab bar is a TabBar on iPhone; on iPad the tabs sit in the top bar.
+    func tab(_ app: XCUIApplication, _ name: String) {
+        let b = app.tabBars.buttons[name]
+        (b.exists ? b : app.buttons[name].firstMatch).tap()
+    }
+
+    /// iPhone: swipe the sheet down. iPad: tap beside the page sheet (a swipe could land on the color wheel).
+    func dismissSheet(_ app: XCUIApplication) {
+        if app.windows.firstMatch.frame.width > 700 { app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap() }
+        else { app.swipeDown(velocity: .fast) }
+    }
+
     func testColorWheel() {
         let app = XCUIApplication()
         app.launchArguments = ["-signout", "1", "-server", "http://127.0.0.1:8124", "-user", "demo", "-pass", "demo-pass"]
@@ -34,7 +46,7 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(wheel.waitForExistence(timeout: 5))
         wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap() // straight up: hue 270, saturation 80
         sleep(2)
-        app.swipeDown(velocity: .fast)
+        dismissSheet(app)
         sleep(1)
         tile.press(forDuration: 0.8)
         XCTAssertTrue(wheel.waitForExistence(timeout: 5))
@@ -89,9 +101,9 @@ final class DemoUITests: XCTestCase {
         app.launch()
         let tile = app.descendants(matching: .any)["switch.decorative_lights"].firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 20))
-        app.tabBars.buttons["Favorites"].tap()
+        tab(app, "Favorites")
         XCTAssertTrue(app.staticTexts["No favorites yet"].waitForExistence(timeout: 5))
-        app.tabBars.buttons["Home"].tap()
+        tab(app, "Home")
 
         app.buttons["Edit home"].tap()
         let editor = app.collectionViews["editor"]
@@ -105,7 +117,7 @@ final class DemoUITests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(tile.waitForNonExistence(timeout: 5))
 
-        app.tabBars.buttons["Favorites"].tap()
+        tab(app, "Favorites")
         XCTAssertTrue(tile.waitForExistence(timeout: 5))
         let lock = app.descendants(matching: .any)["lock.front_door"].firstMatch
         XCTAssertTrue(lock.exists)
@@ -120,17 +132,17 @@ final class DemoUITests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(lock.waitForNonExistence(timeout: 5))
 
-        app.tabBars.buttons["Home"].tap()
+        tab(app, "Home")
         app.buttons["Edit home"].tap()
         app.buttons["More"].tap()
         app.buttons["Reset Home layout"].tap()
         app.alerts["Reset?"].buttons["Reset"].tap()
         app.buttons["Done"].tap()
         XCTAssertTrue(tile.waitForExistence(timeout: 5), "back on Home after Reset")
-        app.tabBars.buttons["Favorites"].tap()
+        tab(app, "Favorites")
         XCTAssertTrue(tile.waitForExistence(timeout: 5), "Reset keeps favorites")
 
-        app.tabBars.buttons["Home"].tap()
+        tab(app, "Home")
         app.buttons["Edit home"].tap()
         app.buttons["eye switch.decorative_lights"].tap()
         app.buttons["Done"].tap()

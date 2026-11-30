@@ -3,11 +3,13 @@ import SwiftUI
 
 struct CamerasView: View {
     @State private var full = Hooks.string("camera").map { DetailID(id: $0) }
+    @State private var width: CGFloat = 0 // inside the 16 pt padding
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: Ha.columns(width, min: 320, floor: 1)),
+                          alignment: .leading, spacing: 18) {
                     ForEach(ha.cameras) { cam in
                         VStack(alignment: .leading, spacing: 6) {
                             Group {
@@ -24,6 +26,7 @@ struct CamerasView: View {
                         .accessibilityIdentifier(cam.id)
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .padding(16)
             }
             .safeAreaInset(edge: .top, spacing: 0) { Banner() }

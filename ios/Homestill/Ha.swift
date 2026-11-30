@@ -294,6 +294,10 @@ extension Ha {
         return l.favorites.filter { seen.insert($0).inserted }.compactMap { id in all[id].map { var t = $0; t.name = t.full; return t } }
     }
 
+    /// SPEC "Home screen" / "Cameras screen": as many columns at least `min` points wide as fit in `width` with 12 pt gaps,
+    /// never fewer than `floor`. Width only (no idiom, size class or orientation): iPad windows and iPhone Duo vary freely.
+    nonisolated static func columns(_ width: CGFloat, min: CGFloat, floor: Int) -> Int { Swift.max(floor, Int((width + 12) / (min + 12))) }
+
     /// What Home draws: rooms that aren't hidden, with their tiles that aren't; a room left empty isn't drawn.
     static func visible(_ rooms: [Room]) -> [Room] {
         rooms.filter { !$0.hidden }.map { var r = $0; r.tiles.removeAll(where: \.hidden); return r }.filter { !$0.tiles.isEmpty }

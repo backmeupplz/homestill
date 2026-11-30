@@ -1,7 +1,7 @@
 # Homestill for agents
 
 - SPEC.md is the contract for both apps; change it in the same commit when behavior changes.
-- Android lives in `app/` (package com.borodutch.homestill), iPhone in `ios/`. Sister apps with the patterns we copy:
+- Android lives in `app/` (package com.borodutch.homestill), iPhone and iPad in `ios/` (check layout changes on an iPad simulator too). Sister apps with the patterns we copy:
   `~/code/spinwell-main` (closest) and `~/code/absplus`.
 - Context rules: grep, then read line ranges; never cat whole big files or full build logs (`| tail -40`, `-quiet`).
   Screenshots only to check a screen you changed, resized small (`sips -Z 800`), not after every step.

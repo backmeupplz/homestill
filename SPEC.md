@@ -19,7 +19,10 @@ nothing is written to Home Assistant. The layout can be exported to a file and i
   (camera video). Nothing else: `org.json` for JSON, no Retrofit/Coil/Room/serialization/ViewModel/DI. R8 on for release.
   Single activity, state in plain Kotlin objects observed by Compose (`mutableStateOf`/`mutableStateMapOf`).
   `android:usesCleartextTraffic="true"` (Home Assistant on the LAN is often plain http).
-- iOS: bundle `com.borodutch.homestill`, team `ACWP4F58HZ`, iOS 26.1+, iPhone only, Swift 5 mode, no packages.
+- iOS: bundle `com.borodutch.homestill`, team `ACWP4F58HZ`, iOS 26.1+, iPhone and iPad (device family 1,2; iPad in all
+  four orientations, so it runs in any window size), Swift 5 mode, no packages. Built with the iOS 27.1+ SDK, so on iPhone
+  Duo the app runs edge to edge on both displays. Layout follows the available width only (never the device idiom, size
+  class or orientation): an iPad window, iPhone Duo folded or open, and split views all just change the width.
   `URLSessionWebSocketTask`, AVKit for video, Keychain for the refresh token. Project file like Spinwell
   (`PBXFileSystemSynchronizedRootGroup`, so new files need no pbxproj edits). Info.plist: `NSAllowsArbitraryLoads = true`
   and `NSLocalNetworkUsageDescription` ("Homestill connects to Home Assistant on your network."). No
@@ -133,8 +136,12 @@ nothing is written to Home Assistant. The layout can be exported to a file and i
 
 - Top bar: title "Home", a magnifier ("Search", below), a pencil ("Edit home") → the editor (below), a gear → Settings. A slim banner under it when not connected: "Connecting…" or
   "Can't reach Home Assistant" (tap retries now). While not connected tiles are dimmed and taps do nothing.
-- Sections per area, each a grid of tiles (2 columns on a phone held upright, more on wider windows: "Tablets and
-  foldables"; rounded cards: icon, name, one-line state). Within a section,
+- Column count on iOS: `columns(width, min, floor)` (pure, unit-tested) = max(floor, ⌊(width + 12) / (min + 12)⌋), width
+  being the content width inside the 16 pt margins (12 pt gaps). Tiles use min 170, floor 2: 288, 343, 408 → 2;
+  594 (iPhone Duo open) → 3; 1000 (13" iPad portrait) → 5; 0 (before layout) → 2. Cameras use min 320, floor 1:
+  370, 594 → 1; 802 → 2; 1000 → 3.
+- Sections per area, each a grid of tiles (2 columns on a phone held upright, more on wider windows: Android "Tablets
+  and foldables", iOS `columns(width, min: 170, floor: 2)`; rounded cards: icon, name, one-line state). Within a section,
   controls first, then settings and readings, each sorted by name. "On"-like tiles are tinted: lights by their
   `rgb_color` when on (fallback amber, also for near-white colors, which would vanish on a light background), other
   controls by the accent color when active (column "Active" below). The tile's background takes the tint at 22%; its
@@ -166,8 +173,9 @@ sliders), stepper (− value +, sends 600 ms after the last press), picker (menu
 action buttons (a row of tonal buttons), code field. `f` = `supported_features`; a row whose feature bit is missing,
 or whose list attribute is empty, is left out. Every call targets the tile's entity. Long-press (iOS: the same
 gesture as lights) opens the sheet for every domain that has one, also where a tap acts. The sheet's title is the
-name as shown on the tile (the full name for favorites and moved tiles), its subtitle the state text, as for lights. Service names and feature bits
-were read from Home Assistant 2026.11.
+name as shown on the tile (the full name for favorites and moved tiles), its subtitle the state text, as for lights.
+On iPad the sheet is a form sheet, except for lights with a color wheel and alarm panels, which get a page-size sheet
+(a form sheet cuts the wheel and the number pad off). Service names and feature bits were read from Home Assistant 2026.11.
 
 | Domain | State text | Active | Tap | Sheet |
 |---|---|---|---|---|
@@ -320,8 +328,9 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
 
 - Bottom tabs "Home", "Favorites" and "Cameras" (the Cameras tab only when there is at least one camera; if the last
   camera goes while it is open, Home shows and stays when cameras return; signing in again starts on Home).
-- A vertical list of 16:9 cards, one per camera, name under each (a grid of cards at least 300 dp wide on wider
-  Android windows). Cards on screen play live, muted, at once:
+- A vertical list of 16:9 cards, one per camera, name under each (a grid on wider windows: Android cards at least
+  300 dp wide; iOS `columns(width, min: 320, floor: 1)`, so one column on iPhone and two or more on iPad). Cards on
+  screen play live, muted, at once:
   - if `camera/capabilities` lists `hls`: `camera/stream` → play the HLS URL (iOS `AVPlayer`; Android ExoPlayer
     `HlsMediaSource`, low-latency live config, target offset ~2 s). Home Assistant serves low-latency HLS (H.264,
     1 s parts), so first frame should be ~1–2 s. While waiting, show the snapshot poster (below) or a dark placeholder

@@ -386,6 +386,21 @@ import XCTest
         XCTAssertEqual(Layout.parse(String(decoding: try! JSONEncoder().encode(l), as: UTF8.self)), l)
     }
 
+    func testColumns() {
+        // tiles: min 170, never fewer than 2 (content width = screen width - 32)
+        XCTAssertEqual(Ha.columns(288, min: 170, floor: 2), 2, "320 pt zoomed iPhone")
+        XCTAssertEqual(Ha.columns(343, min: 170, floor: 2), 2, "375 pt iPhone")
+        XCTAssertEqual(Ha.columns(408, min: 170, floor: 2), 2, "440 pt iPhone")
+        XCTAssertEqual(Ha.columns(594, min: 170, floor: 2), 3, "626 pt (iPhone Duo open)")
+        XCTAssertEqual(Ha.columns(1000, min: 170, floor: 2), 5, "1032 pt (13 inch iPad portrait)")
+        XCTAssertEqual(Ha.columns(0, min: 170, floor: 2), 2, "before the first layout")
+        // cameras: min 320, at least 1
+        XCTAssertEqual(Ha.columns(370, min: 320, floor: 1), 1)
+        XCTAssertEqual(Ha.columns(594, min: 320, floor: 1), 1)
+        XCTAssertEqual(Ha.columns(802, min: 320, floor: 1), 2, "834 pt (11 inch iPad portrait)")
+        XCTAssertEqual(Ha.columns(1000, min: 320, floor: 1), 3)
+    }
+
     func testHideAndShowAll() {
         var l = Layout.parse(#"{"hidden":["sensor.zz","light.a2"],"order":["area:b"]}"#)
         l.hideAll(sections)

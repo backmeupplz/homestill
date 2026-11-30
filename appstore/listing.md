@@ -7,10 +7,10 @@ Homestill for Home Assistant
 Fast controls and live cameras
 
 ## Promotional text (max 170)
-Control your Home Assistant rooms and watch live cameras from a native iPhone app built for speed. One WebSocket, instant cached state, and no ads or tracking.
+Control your Home Assistant rooms and watch live cameras from a native iPhone and iPad app built for speed. One WebSocket, instant cached state, and no ads or tracking.
 
 ## Description (max 4000)
-Homestill is a native Home Assistant app for iPhone that does two things well: controlling your devices by room and watching your cameras live. It is built in SwiftUI with no third-party libraries, and it deliberately leaves out dashboards, history, graphs, automations, and settings editing so the app stays small and opens fast.
+Homestill is a native Home Assistant app for iPhone and iPad that does two things well: controlling your devices by room and watching your cameras live. It is built in SwiftUI with no third-party libraries, and it deliberately leaves out dashboards, history, graphs, automations, and settings editing so the app stays small and opens fast.
 
 DEVICE CONTROLS BY ROOM
 Homestill pulls your rooms straight from your Home Assistant areas, so you do not have to build or maintain another dashboard. Tap a tile to flip a switch or run a scene, and press and hold when you want finer controls:
@@ -36,7 +36,7 @@ BUILT FOR SPEED AND PRIVACY
 • Draws the last known state of your home immediately on launch
 • Runs everything over a single WebSocket to your server and updates tiles the moment you tap, before the server replies
 • Sign in with your Home Assistant server address, username, and password right inside the app, with two-factor authentication codes supported and no browser redirect
-• Stores only your server address and a refresh token in the iPhone Keychain, and revokes the token when you sign out
+• Stores only your server address and a refresh token in the Keychain, and revokes the token when you sign out
 • No account, no analytics, no tracking, and no ads: Homestill talks only to the Home Assistant server you enter
 
 Homestill requires your own Home Assistant server. It is free and open source under the MIT license (https://github.com/backmeupplz/homestill).

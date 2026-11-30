@@ -57,6 +57,7 @@ struct FavoritesView: View {
 struct TileGrid: View {
     let rooms: [Room]
     @State var detail: DetailID?
+    @State private var width: CGFloat = 0 // inside the 16 pt padding
 
     var body: some View {
         ScrollView {
@@ -64,12 +65,13 @@ struct TileGrid: View {
                 ForEach(rooms) { room in
                     VStack(alignment: .leading, spacing: 10) {
                         if !room.name.isEmpty { Text(room.name).font(.title3.bold()).padding(.leading, 4) }
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: Ha.columns(width, min: 170, floor: 2)), spacing: 12) {
                             ForEach(room.tiles) { p in TileView(t: p.t) { detail = DetailID(id: p.id, name: p.t.name) } }
                         }
                     }
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .padding(16)
             .opacity(ha.connected ? 1 : 0.55)
             .allowsHitTesting(ha.connected)
@@ -79,7 +81,9 @@ struct TileGrid: View {
             let t = ha.tile(d.id)
             let color = !Set(t?.modes ?? []).isDisjoint(with: ["hs", "rgb", "rgbw", "rgbww", "xy"])
             let tall = color || ["climate", "media_player", "alarm_control_panel"].contains(t?.domain ?? "")
-            DetailSheet(id: d.id, name: d.name).presentationDetents(tall ? [.large] : [.medium])
+            let sheet = DetailSheet(id: d.id, name: d.name).presentationDetents(tall ? [.large] : [.medium])
+            // iPad: a form sheet cuts off the color wheel and the alarm's number pad (iPhone ignores the sizing)
+            if color || t?.domain == "alarm_control_panel" { sheet.presentationSizing(.page) } else { sheet }
         }
     }
 }
