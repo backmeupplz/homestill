@@ -191,8 +191,25 @@ final class DemoUITests: XCTestCase {
         app.buttons["Reset Home layout"].tap()
         app.alerts["Reset?"].buttons["Reset"].tap()
 
+        // Hide all empties Home; one eye brings one tile back; Show all brings the rest
+        app.buttons["More"].tap()
+        app.buttons["Hide all devices"].tap()
+        app.alerts["Hide all devices?"].buttons["Hide all"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.staticTexts["No devices to show"].waitForExistence(timeout: 5), "everything hidden")
+        app.buttons["Edit home"].tap()
+        app.buttons["eye switch.decorative_lights"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 5), "the one tile shown again")
+        XCTAssertFalse(app.descendants(matching: .any)["sensor.outside_humidity"].exists, "the rest stay hidden")
+        app.buttons["Edit home"].tap()
+        app.buttons["More"].tap()
+        app.buttons["Show all devices"].tap()
+        app.alerts["Show all devices?"].buttons["Show all"].tap()
+
         app.buttons["Done"].tap()
         XCTAssertTrue(tile.waitForExistence(timeout: 5), "back after Reset")
+        XCTAssertTrue(app.descendants(matching: .any)["sensor.outside_humidity"].waitForExistence(timeout: 5), "back after Show all")
     }
 
     func testTapAndScroll() {

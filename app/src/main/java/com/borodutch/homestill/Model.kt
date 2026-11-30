@@ -178,6 +178,41 @@ fun toggle(layout: JSONObject?, field: String, id: String): JSONObject {
 /** "Reset Home layout": the layout without the user's Home changes; only `favorites` is kept (null = nothing left). */
 fun resetLayout(layout: JSONObject?): JSONObject? = layout?.optJSONArray("favorites")?.let { JSONObject().put("favorites", it) }
 
+/** "Hide all devices": the stored `hidden`, then every current tile id not in it, in default order. Rooms are untouched. */
+fun hideAll(layout: JSONObject?, sections: List<Section>): JSONObject {
+    val l = copy(layout)
+    return l.put("hidden", JSONArray((l.strings("hidden") + sections.flatMap { s -> s.tiles.map { it.id } }).distinct()))
+}
+
+/** "Show all devices": no hidden tiles or rooms; order, moves and favorites stay. */
+fun showAll(layout: JSONObject?): JSONObject = copy(layout).apply { remove("hidden"); remove("hiddenRooms") }
+
+private val LAYOUT_KEYS = listOf("order", "hiddenRooms", "tiles", "moved", "hidden", "favorites")
+
+/** "Export layout": the layout with all six fields present, so either app imports it. */
+fun exportLayout(layout: JSONObject?): String = copy(layout).apply {
+    for (k in LAYOUT_KEYS) if (!has(k)) put(k, if (k == "tiles" || k == "moved") JSONObject() else JSONArray())
+}.toString()
+
+/** "Import layout": the file's known fields, each type-checked (null = absent); null = not a Homestill layout. */
+fun importLayout(text: String): JSONObject? {
+    val o = runCatching { JSONObject(text) }.getOrNull() ?: return null
+    fun strs(v: Any?) = v is JSONArray && (0 until v.length()).all { v.get(it) is String }
+    val out = JSONObject()
+    for (k in LAYOUT_KEYS) {
+        if (o.isNull(k)) continue
+        val v = o.get(k)
+        val ok = when (k) {
+            "tiles" -> v is JSONObject && v.keys().asSequence().all { strs(v.get(it)) }
+            "moved" -> v is JSONObject && v.keys().asSequence().all { v.get(it) is String }
+            else -> strs(v)
+        }
+        if (!ok) return null
+        out.put(k, v)
+    }
+    return out
+}
+
 /** SPEC "Search": every tile (hidden ones too) whose name, full name or room title holds [query]; blank = [homeRooms]. */
 fun search(rooms: List<Room>, query: String): List<Room> {
     val q = query.trim()

@@ -126,6 +126,35 @@ class LayoutTest {
         assertEquals(emptyList<String>(), found("zzz"))
     }
 
+    /** A JSON object as comparable values (Android's JSONObject has no equals or toMap). */
+    private fun JSONObject.m() = keys().asSequence().associateWith { get(it).toString() }
+
+    @Test fun hideAndShowAll() {
+        val h = hideAll(JSONObject("""{"hidden":["sensor.zz","light.a2"],"order":["area:b"]}"""), sections)
+        assertEquals(listOf("sensor.zz", "light.a2", "scene.s", "light.a1", "light.a4", "sensor.a3", "light.b1", "switch.o"), h.strings("hidden"))
+        assertEquals(listOf("area:b"), h.strings("order"))
+        assertEquals(emptyList<Room>(), homeRooms(arrange(sections, h)))
+        val one = homeRooms(arrange(sections, toggle(h, "hidden", "light.a1"))).map { r -> r.title + r.tiles.map { it.t.id } }
+        assertEquals(listOf("A[light.a1]"), one)
+
+        val s = showAll(JSONObject("""{"hidden":["light.a2"],"hiddenRooms":["other"],"order":["area:b"],"favorites":["scene.s"]}"""))
+        assertEquals(JSONObject("""{"order":["area:b"],"favorites":["scene.s"]}""").m(), s.m())
+    }
+
+    @Test fun importAndExport() {
+        assertEquals(mapOf("hidden" to """["light.a2"]"""), importLayout("""{"hidden":["light.a2"],"x":1}""")?.m())
+        assertEquals(emptyMap<String, String>(), importLayout("{}")?.m())
+        for (bad in listOf("[]", "\"layout\"", "not json", """{"hidden":"light.a2"}""", """{"tiles":{"area:a":"light.a1"}}""", """{"moved":{"light.a1":1}}"""))
+            assertNull(bad, importLayout(bad))
+        val empty = exportLayout(null)
+        assertEquals(JSONObject("""{"order":[],"hiddenRooms":[],"tiles":{},"moved":{},"hidden":[],"favorites":[]}""").m(), JSONObject(empty).m())
+        assertEquals(arr(null), arrange(sections, importLayout(empty)))
+        val l = JSONObject("""{"moved":{"light.b1":"area:a"},"tiles":{"area:a":["light.a1","light.b1"]},"favorites":["scene.s"]}""")
+        val back = importLayout(exportLayout(l))
+        assertEquals(arrange(sections, l), arrange(sections, back))
+        assertEquals(favs(l), favs(back))
+    }
+
     @Test fun malformedLayoutIsIgnored() {
         val r = arr("""{"order":"x","tiles":[1],"moved":{"light.a1":5},"hidden":{"a":1},"hiddenRooms":null}""")
         assertEquals(arr(null), r)

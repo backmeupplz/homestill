@@ -2,7 +2,15 @@
 
 package com.borodutch.homestill
 
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
 import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import java.io.File
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -606,7 +614,14 @@ fun EditHome(onBack: () -> Unit) {
     var dragTop by remember { mutableFloatStateOf(0f) } // the dragged row's top in the viewport, following the finger
     var grabTop by remember { mutableFloatStateOf(0f) } // dragTop at the grab: auto-scroll only toward where the finger went
     var more by remember { mutableStateOf(false) }
-    var reset by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf<String?>(null) } // the menu action waiting for its confirm: hide, show, reset, import
+    var imported by remember { mutableStateOf<JSONObject?>(null) }
+    val context = LocalContext.current
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val l = runCatching { context.contentResolver.openInputStream(uri)!!.use { it.reader().readText() } }.getOrNull()?.let(::importLayout)
+        if (l == null) Toast.makeText(context, "Not a Homestill layout", Toast.LENGTH_SHORT).show() else { imported = l; ask = "import" }
+    }
     val rooms = arrange(Ha.sections, if (dragging != null) draft else Ha.layout)
     val list = rememberLazyListState()
     val edge = with(LocalDensity.current) { 56.dp.toPx() }
@@ -671,7 +686,13 @@ fun EditHome(onBack: () -> Unit) {
         TopAppBar(title = { Text("Edit home") }, navigationIcon = { IconButton(onBack) { Icon(Ic.Back, "Done") } }, actions = {
             Box {
                 IconButton({ more = true }) { Icon(Ic.More, "More options") }
-                DropdownMenu(more, { more = false }) { DropdownMenuItem({ Text("Reset Home layout") }, { more = false; reset = true }) }
+                DropdownMenu(more, { more = false }) {
+                    DropdownMenuItem({ Text("Hide all devices") }, { more = false; ask = "hide" })
+                    DropdownMenuItem({ Text("Show all devices") }, { more = false; ask = "show" })
+                    DropdownMenuItem({ Text("Export layout") }, { more = false; shareLayout(context) })
+                    DropdownMenuItem({ Text("Import layout") }, { more = false; pick.launch(arrayOf("*/*")) }) // providers label .json differently
+                    DropdownMenuItem({ Text("Reset Home layout") }, { more = false; ask = "reset" })
+                }
             }
         })
     }) { pad ->
@@ -733,9 +754,32 @@ fun EditHome(onBack: () -> Unit) {
             }
         }
     }
-    if (reset) AlertDialog({ reset = false }, title = { Text("Reset?") }, text = { Text("Home goes back to how Home Assistant arranges it.") },
-        confirmButton = { TextButton({ reset = false; save(resetLayout(Ha.layout)) }) { Text("Reset") } },
-        dismissButton = { TextButton({ reset = false }) { Text("Cancel") } })
+    ask?.let { a ->
+        val (title, text, button) = when (a) {
+            "hide" -> Triple("Hide all devices?", "Turn a device's eye back on to show it on Home.", "Hide all")
+            "show" -> Triple("Show all devices?", "Every hidden device and room shows on Home again.", "Show all")
+            "import" -> Triple("Replace Home layout?", "Your Home layout and favorites are replaced by the file's.", "Replace")
+            else -> Triple("Reset?", "Home goes back to how Home Assistant arranges it.", "Reset")
+        }
+        AlertDialog({ ask = null }, title = { Text(title) }, text = { Text(text) },
+            confirmButton = {
+                TextButton({
+                    ask = null
+                    save(when (a) { "hide" -> hideAll(Ha.layout, Ha.sections); "show" -> showAll(Ha.layout); "import" -> imported; else -> resetLayout(Ha.layout) })
+                }) { Text(button) }
+            },
+            dismissButton = { TextButton({ ask = null }) { Text("Cancel") } })
+    }
+}
+
+/** "Export layout": the share sheet with homestill-layout.json (served from the cache by the FileProvider). */
+fun shareLayout(context: Context) {
+    val f = File(context.cacheDir, "shared").apply { mkdirs() }.resolve("homestill-layout.json")
+    f.writeText(exportLayout(Ha.layout))
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
+    val send = Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(f.name, uri) }
+    context.startActivity(Intent.createChooser(send, "Export layout"))
 }
 
 /** "Edit favorites": a row per favorite to reorder or unstar; every change is saved at once. */

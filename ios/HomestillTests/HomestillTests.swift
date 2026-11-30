@@ -386,6 +386,34 @@ import XCTest
         XCTAssertEqual(Layout.parse(String(decoding: try! JSONEncoder().encode(l), as: UTF8.self)), l)
     }
 
+    func testHideAndShowAll() {
+        var l = Layout.parse(#"{"hidden":["sensor.zz","light.a2"],"order":["area:b"]}"#)
+        l.hideAll(sections)
+        XCTAssertEqual(l.hidden, ["sensor.zz", "light.a2", "scene.s", "light.a1", "light.a4", "sensor.a3", "light.b1", "switch.o"])
+        XCTAssertEqual(l.order, ["area:b"])
+        XCTAssertEqual(show(Ha.visible(Ha.arrange(sections, l))), "", "Home draws nothing")
+        l.toggle(\.hidden, "light.a1")
+        XCTAssertEqual(show(Ha.visible(Ha.arrange(sections, l))), "A[a1]")
+
+        l = Layout.parse(#"{"hidden":["light.a2"],"hiddenRooms":["other"],"order":["area:b"],"favorites":["scene.s"]}"#)
+        l.showAll()
+        XCTAssertEqual(l, Layout(order: ["area:b"], favorites: ["scene.s"]))
+    }
+
+    func testImportAndExport() throws {
+        func imp(_ s: String) -> Homestill.Layout? { Layout.imported(Data(s.utf8)) }
+        XCTAssertEqual(imp(#"{"hidden":["light.a2"],"x":1}"#), Layout(hidden: ["light.a2"]), "unknown key dropped")
+        XCTAssertEqual(imp("{}"), Layout())
+        for bad in ["[]", #""layout""#, "not json", #"{"hidden":"light.a2"}"#, #"{"tiles":{"area:a":"light.a1"}}"#, #"{"moved":{"light.a1":1}}"#] {
+            XCTAssertNil(imp(bad), bad)
+        }
+        let empty = try XCTUnwrap(JSONSerialization.jsonObject(with: Layout().exported) as? NSDictionary)
+        XCTAssertEqual(empty, ["order": [], "hiddenRooms": [], "tiles": [:], "moved": [:], "hidden": [], "favorites": []] as NSDictionary)
+        XCTAssertEqual(Layout.imported(Layout().exported), Layout())
+        let l = Layout(tiles: ["area:a": ["light.a1", "light.b1"]], moved: ["light.b1": "area:a"], favorites: ["scene.s"])
+        XCTAssertEqual(Layout.imported(l.exported), l)
+    }
+
     func testSnapshotKeysAndOldCache() throws {
         let (home, _) = Ha.build(states: ["light.x": e("on", ["friendly_name": "Garage X"]), "scene.s": e("2026-01-01")],
                                  reg: ["light.x": Reg(area: "other")], deviceArea: [:], areas: [("other", "Garage")])

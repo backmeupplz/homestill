@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct HomeView: View {
     @State private var settings = Hooks.string("settings") != nil
@@ -10,8 +11,8 @@ struct HomeView: View {
         NavigationStack {
             TileGrid(rooms: rooms, detail: Hooks.string("detail").map { DetailID(id: $0) })
                 .overlay {
-                    if ha.home.isEmpty && ha.connected { ContentUnavailableView("No devices", systemImage: "house") }
-                    else if rooms.isEmpty && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { ContentUnavailableView.search(text: query) }
+                    if rooms.isEmpty && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { ContentUnavailableView.search(text: query) }
+                    else if rooms.isEmpty && ha.connected { ContentUnavailableView("No devices to show", systemImage: "house") } // none, or all hidden
                 }
                 .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
                 .safeAreaInset(edge: .top, spacing: 0) { Banner() }
@@ -125,6 +126,10 @@ struct DetailID: Identifiable { var id: String; var name: String? }
 struct EditHome: View {
     @Environment(\.dismiss) private var dismiss
     @State private var askReset = false
+    @State private var askHide = false
+    @State private var askShow = false
+    @State private var picking = false
+    @State private var imported: Layout?
 
     private struct Row: Identifiable { var id: String; var room: Room; var tile: Placed? }
 
@@ -144,13 +149,40 @@ struct EditHome: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .topBarLeading) {
-                    Menu("More", systemImage: "ellipsis") { Button("Reset Home layout", role: .destructive) { askReset = true } }
+                    Menu("More", systemImage: "ellipsis") {
+                        Button("Hide all devices", systemImage: "eye.slash") { askHide = true }
+                        Button("Show all devices", systemImage: "eye") { askShow = true }
+                        ShareLink(item: LayoutFile(layout: ha.layout), preview: SharePreview("homestill-layout.json")) {
+                            Label("Export layout", systemImage: "square.and.arrow.up")
+                        }
+                        Button("Import layout", systemImage: "square.and.arrow.down") { picking = true }
+                        Button("Reset Home layout", role: .destructive) { askReset = true }
+                    }
                 }
             }
+            .alert("Hide all devices?", isPresented: $askHide) {
+                Button("Hide all") { ha.edit { $0.hideAll(ha.home) } }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("Turn a device's eye back on to show it on Home.") }
+            .alert("Show all devices?", isPresented: $askShow) {
+                Button("Show all") { ha.edit { $0.showAll() } }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("Every hidden device and room shows on Home again.") }
+            .alert("Replace Home layout?", isPresented: Binding { imported != nil } set: { if !$0 { imported = nil } }) {
+                Button("Replace", role: .destructive) { if let l = imported { ha.edit { $0 = l } } }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("Your Home layout and favorites are replaced by the file's.") }
             .alert("Reset?", isPresented: $askReset) {
                 Button("Reset", role: .destructive) { ha.edit { $0 = $0.reset } }
                 Button("Cancel", role: .cancel) {}
             }
+            .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .text, .data]) { result in
+                guard let url = try? result.get() else { return }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                if let l = (try? Data(contentsOf: url)).flatMap(Layout.imported) { imported = l } else { ha.show("Not a Homestill layout") }
+            }
+            .toast()
         }
     }
 
@@ -223,6 +255,18 @@ struct EditHome: View {
             ha.edit { $0.moveTile(id, to: r[h].room.key, at: at - h - 1, ha.home) }
         } else if let first = rows.first {
             ha.edit { $0.moveTile(id, to: first.room.key, at: 0, ha.home) }
+        }
+    }
+}
+
+/// "Export layout": the layout as homestill-layout.json for the share sheet.
+struct LayoutFile: Transferable {
+    var layout: Layout
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .json) { f in
+            let url = FileManager.default.temporaryDirectory.appending(path: "homestill-layout.json")
+            try f.layout.exported.write(to: url)
+            return SentTransferredFile(url)
         }
     }
 }

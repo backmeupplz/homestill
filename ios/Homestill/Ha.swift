@@ -133,6 +133,21 @@ struct Layout: Codable, Equatable {
     /// "Reset Home layout": the default Home; the favorites stay.
     var reset: Layout { Layout(favorites: favorites) }
 
+    /// "Hide all devices": the stored `hidden`, then every current tile id not in it, in default order. Rooms are untouched.
+    mutating func hideAll(_ sections: [Section]) {
+        var seen = Set<String>()
+        hidden = (hidden + sections.flatMap { $0.tiles.map(\.id) }).filter { seen.insert($0).inserted }
+    }
+
+    /// "Show all devices": no hidden tiles or rooms; order, moves and favorites stay.
+    mutating func showAll() { hidden = []; hiddenRooms = [] }
+
+    /// "Export layout": the JSON with all six fields (the encoder always writes them), so either app imports it.
+    var exported: Data { (try? JSONEncoder().encode(self)) ?? Data("{}".utf8) }
+
+    /// "Import layout": nil unless a JSON object whose known fields have their types (unknown keys are ignored).
+    static func imported(_ d: Data) -> Layout? { try? JSONDecoder().decode(Layout.self, from: d) }
+
     /// Eye and star toggles: `\.hidden` (tiles), `\.hiddenRooms` or `\.favorites` (adds to the end).
     mutating func toggle(_ list: WritableKeyPath<Layout, [String]>, _ id: String) {
         if self[keyPath: list].contains(id) { self[keyPath: list].removeAll { $0 == id } } else { self[keyPath: list].append(id) }
@@ -528,7 +543,7 @@ extension Ha {
         return cameras.first { $0.id == id }
     }
 
-    /// Applies an editor change and saves it at once (it never leaves the phone).
+    /// Applies an editor change and saves it at once (only "Export layout" hands it out, when the user asks).
     func edit(_ change: (inout Layout) -> Void) {
         change(&layout)
         if let d = try? JSONEncoder().encode(layout) { UserDefaults.standard.set(String(decoding: d, as: UTF8.self), forKey: "layout") }

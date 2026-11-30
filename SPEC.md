@@ -9,7 +9,7 @@ Spinwell (`~/code/spinwell-main`, the closest: Compose + SwiftUI, SPEC-driven) a
 No Home Assistant dashboards, history, graphs, automations, notifications, widgets, energy, map or settings editor.
 Sensors appear only as one-line readings inside rooms. The Home screen's own layout (room order, tile order, moving
 tiles between rooms, hiding) and a Favorites tab are customizable on the phone ("Customizing Home", "Favorites");
-nothing is written to Home Assistant. Home can be searched ("Search").
+nothing is written to Home Assistant. The layout can be exported to a file and imported on another phone. Home can be searched ("Search").
 
 ## Platforms
 
@@ -229,14 +229,31 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
      default order (sections first, then position within them). A moved tile shows its full name.
   4. `hidden` (tiles) and `hiddenRooms` set the flags. A hidden room stays hidden when it gains a device.
 - Home draws rooms that are not hidden, with their tiles that are not hidden; a room left with no tiles is not drawn.
+  Connected with nothing to draw (no devices, or every one hidden) and no search: "No devices to show".
 - The editor ("Edit home", a full screen from the pencil) lists every room and tile, hidden ones included, dimmed with
   "Hidden": a header row per room (title, eye toggle, move up / move down buttons) and under it a row per tile (domain
   icon, name, star ("Add to favorites" / "Remove from favorites"; Android adds the name: "Add Lamp to favorites"; filled
   when a favorite), eye toggle, drag handle). An empty room still shows its header, so tiles can be moved into it. Drag a tile
   by its handle within its room or into another room (it lands under the header it is dropped below; nothing can go above
   the first header). Tapping a tile row opens a menu: Move up, Move down, Move to room… (every room), so everything
-  works without dragging (screen readers, tests). The top bar has a back arrow / "Done" and a menu with "Reset Home
-  layout" (confirm "Reset?", then delete the layout except `favorites`: resetting Home keeps the Favorites tab). Changes apply at once and are saved at once; there is no Cancel.
+  works without dragging (screen readers, tests). The top bar has a back arrow / "Done" and a menu ("More options" on
+  Android, "More" on iOS) with, in this order:
+  - "Hide all devices" (confirm "Hide all devices?" / "Hide all"): `hidden` = the stored `hidden` ids, then every current
+    tile id not already in it, in default order (sections first, then position within them). Rooms are not touched, so
+    turning one tile's eye back on shows it in its room.
+  - "Show all devices" (confirm "Show all devices?" / "Show all"): delete `hidden` and `hiddenRooms`; order, moves and
+    favorites stay.
+  - "Export layout": the system share sheet with a file `homestill-layout.json` holding the stored layout JSON with all
+    six fields present (empty when unset), so a file from either app imports on the other.
+  - "Import layout": the system file picker (any file type: providers label `.json` differently), then confirm "Replace
+    Home layout?" / "Replace" ("Your Home layout and favorites are replaced by the file's."). `importLayout(text)` (pure,
+    unit-tested): the file must be a JSON object; each known field, when present, must have its type (`order`,
+    `hiddenRooms`, `hidden`, `favorites`: arrays of strings; `tiles`: an object of arrays of strings; `moved`: an object
+    of strings); unknown keys are ignored. Anything else shows "Not a Homestill layout" (snackbar/toast) and changes nothing.
+    The stored layout becomes the file's known fields; a file whose ids aren't on this server is harmless (ids that are
+    not current are kept and ignored, as always).
+  - "Reset Home layout" (confirm "Reset?", then delete the layout except `favorites`: resetting Home keeps the Favorites tab).
+  Changes apply at once and are saved at once; there is no Cancel.
   The editor redraws from `arrange` on every change and on every Home Assistant update while it is open.
 - Saving edits the stored layout, never rebuilds it from what is shown:
   - Moving a tile to room R: `moved[id] = R`, or remove `moved[id]` when R is its own section; `tiles[R]` = R's tile ids in
@@ -244,7 +261,8 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
     place). The room it left needs no change (rule 1/3 drop it there).
   - Moving a room: `order` = all current room keys in the new order, followed by old `order` keys that are not current.
   - Eye toggles add to / remove from `hidden` or `hiddenRooms`; the star adds to the end of / removes from `favorites`.
-- The layout belongs to the phone: it is never sent anywhere. Sign out deletes it; a session that ended keeps it.
+- The layout belongs to the phone: the app never sends it anywhere; only "Export layout" hands it to the share sheet
+  when the user asks. Sign out deletes it; a session that ended keeps it.
 - Cameras keep Home Assistant's areas for pan/tilt (the layout never changes `ptzTargets`), and the Cameras tab is not
   customizable.
 - Test vectors (both platforms test exactly these). Sections, in default order: `scenes` "Scenes" [scene.s];
@@ -262,6 +280,14 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
   | `order:["zz","area:a"]` | A, Scenes, B, Other; then moving B to the top saves `order` = [area:b, area:a, scenes, other, zz] |
   | `favorites:["light.b1","sensor.zz","scene.s"]` | Favorites: b1 (shown "B Lamp"), s; moving s to the top saves `favorites` = [scene.s, light.b1, sensor.zz]; Reset Home layout keeps exactly this `favorites` |
   | `hidden:["light.a2"], favorites:["light.a2"]` | Favorites: a2 (hidden on Home, still a favorite); the star on a1 saves `favorites` = [light.a2, light.a1], again = [light.a2] |
+  | `hidden:["sensor.zz","light.a2"], order:["area:b"]` | Hide all devices saves `hidden` = [sensor.zz, light.a2, scene.s, light.a1, light.a4, sensor.a3, light.b1, switch.o], `order` unchanged; Home draws nothing; then the eye on a1 → Home: A [a1] |
+  | `hidden:["light.a2"], hiddenRooms:["other"], order:["area:b"], favorites:["scene.s"]` | Show all devices saves exactly `order:["area:b"], favorites:["scene.s"]` |
+
+  Import (`importLayout`): `{"hidden":["light.a2"],"x":1}` → `hidden:["light.a2"]` (unknown key dropped); `{}` → the
+  empty layout; `[]`, `"layout"`, `not json`, `{"hidden":"light.a2"}`, `{"tiles":{"area:a":"light.a1"}}`,
+  `{"moved":{"light.a1":1}}` → rejected. Export of the empty layout →
+  `{"order":[],"hiddenRooms":[],"tiles":{},"moved":{},"hidden":[],"favorites":[]}` (key order free), which imports back
+  to the empty layout.
 
   Search, on `arrange` of the layout in the first column (none unless given):
   | Query | Result |
@@ -333,7 +359,7 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
   controls before readings, prefix stripping, sort), state texts for the table above, tap decisions (lock, vacuum,
   media player, alarm never acting), the pan/tilt camera rule (own `onvif`; hidden `onvif` in the area of the only
   shown camera; two shown cameras in that area → none), token-needs-refresh decision, `arrange` and the layout
-  edits, `search`, `favorites` and their edits (the test vectors under "Customizing Home"). Android JUnit
+  edits, hide/show all, import/export, `search`, `favorites` and their edits (the test vectors under "Customizing Home"). Android JUnit
   (`testDebugUnitTest`), iOS XCTest target `HomestillTests`.
 - Control testing happens only against the throwaway demo server (`tools/demo-ha.sh`: Docker Home Assistant with the
   `demo` integration on :8124, user `demo` / `demo-pass`; emulator uses `http://10.0.2.2:8124`). Its rooms hold one of
