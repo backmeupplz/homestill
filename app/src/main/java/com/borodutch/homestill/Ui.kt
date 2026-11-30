@@ -46,6 +46,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -69,6 +71,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.ImeAction
@@ -76,6 +79,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -98,12 +102,15 @@ fun HomestillTheme(content: @Composable () -> Unit) {
 @Composable
 fun Root() {
     if (Ha.base == null) { SignIn(); return }
-    var settings by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf(false) }
-    var tab by remember { mutableStateOf("home") } // home, favorites, cameras
-    var query by remember { mutableStateOf<String?>(null) } // Home's search; null = not searching
+    // saveable: also kept if the activity is ever recreated (fold, resize and rotation don't recreate it, see the manifest)
+    var settings by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf("home") } // home, favorites, cameras
+    var query by rememberSaveable { mutableStateOf<String?>(null) } // Home's search; null = not searching
     var focusSearch by remember { mutableStateOf(false) } // set by the magnifier: the field takes focus once
-    var full by remember { mutableStateOf<String?>(null) }
+    var full by rememberSaveable { mutableStateOf<String?>(null) }
+    val wide = wide()
+    val tabs = listOfNotNull(Triple("home", Ic.Home, "Home"), Triple("favorites", Ic.Star, "Favorites"), Triple("cameras", Ic.Camera, "Cameras").takeIf { Ha.cams.isNotEmpty() })
     val shown = if (tab == "cameras" && Ha.cams.isEmpty()) "home" else tab
     val favs = favorites(Ha.sections, Ha.layout)
     val q = query.takeIf { shown == "home" }
@@ -113,48 +120,73 @@ fun Root() {
         full != null -> { BackHandler { full = null }; FullCamera(full!!) { full = null } }
         settings -> { BackHandler { settings = false }; Settings { settings = false } }
         editing -> { BackHandler { editing = false }; if (shown == "favorites") EditFavorites { editing = false } else EditHome { editing = false } }
-        else -> Scaffold(
-            topBar = {
-                Column {
-                    if (q != null) {
-                        BackHandler { query = null }
-                        TopAppBar(title = { SearchField(q, focusSearch, { focusSearch = false }) { query = it } }, navigationIcon = { IconButton({ query = null }) { Icon(Ic.Back, "Close search") } })
-                    } else TopAppBar(title = { Text(shown.replaceFirstChar { it.uppercase() }) }, actions = {
-                        if (shown == "home") {
-                            IconButton({ query = ""; focusSearch = true }) { Icon(Ic.Search, "Search") }
-                            IconButton({ editing = true }) { Icon(Ic.Edit, "Edit home") }
+        // wide windows: a rail at the start instead of the bottom bar, around the same Scaffold, so the tabs keep their state
+        else -> Row(Modifier.fillMaxSize()) {
+            if (wide) NavigationRail(windowInsets = Bars.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)) {
+                Spacer(Modifier.weight(1f))
+                for ((k, i, l) in tabs) NavigationRailItem(shown == k, { tab = k }, { Icon(i, null) }, label = { Text(l) })
+                Spacer(Modifier.weight(1f))
+            }
+            Scaffold(
+                // the rail already pads the start side
+                Modifier.weight(1f).then(if (wide) Modifier.consumeWindowInsets(Bars.only(WindowInsetsSides.Start)) else Modifier),
+                contentWindowInsets = Bars,
+                topBar = {
+                    val top = Bars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                    Column {
+                        if (q != null) {
+                            BackHandler { query = null }
+                            TopAppBar(title = { SearchField(q, focusSearch, { focusSearch = false }) { query = it } }, navigationIcon = { IconButton({ query = null }) { Icon(Ic.Back, "Close search") } }, windowInsets = top)
+                        } else TopAppBar(title = { Text(shown.replaceFirstChar { it.uppercase() }) }, windowInsets = top, actions = {
+                            if (shown == "home") {
+                                IconButton({ query = ""; focusSearch = true }) { Icon(Ic.Search, "Search") }
+                                IconButton({ editing = true }) { Icon(Ic.Edit, "Edit home") }
+                            }
+                            if (shown == "favorites" && favs.isNotEmpty()) IconButton({ editing = true }) { Icon(Ic.Edit, "Edit favorites") }
+                            IconButton({ settings = true }) { Icon(Ic.Settings, "Settings") }
+                        })
+                        Banner()
+                    }
+                },
+                bottomBar = {
+                    if (!wide) NavigationBar { for ((k, i, l) in tabs) NavigationBarItem(shown == k, { tab = k }, { Icon(i, null) }, label = { Text(l) }) }
+                },
+            ) { pad ->
+                // the Scaffold's insets leave out the keyboard: while searching, the last results scroll above it
+                Box(Modifier.padding(pad).consumeWindowInsets(pad).imePadding()) {
+                    when (shown) {
+                        "cameras" -> CamerasScreen { full = it }
+                        "favorites" -> TileGrid(listOf(Room("favorites", "", false, favs.map { Spot(it, false, false) })),
+                            "No favorites yet\nTap the star next to a device in Edit home.".takeIf { live || Ha.layout?.strings("favorites").isNullOrEmpty() })
+                        else -> {
+                            val grid = rememberLazyGridState()
+                            // the grid keeps its place by the first visible tile's key: new results start at the top instead
+                            LaunchedEffect(q) { if (!q.isNullOrBlank()) grid.scrollToItem(0) }
+                            TileGrid(search(arrange(Ha.sections, Ha.layout), q.orEmpty()), if (!q.isNullOrBlank()) "No matches" else "No devices to show".takeIf { live }, grid)
                         }
-                        if (shown == "favorites" && favs.isNotEmpty()) IconButton({ editing = true }) { Icon(Ic.Edit, "Edit favorites") }
-                        IconButton({ settings = true }) { Icon(Ic.Settings, "Settings") }
-                    })
-                    Banner()
-                }
-            },
-            bottomBar = {
-                NavigationBar {
-                    NavigationBarItem(shown == "home", { tab = "home" }, { Icon(Ic.Home, null) }, label = { Text("Home") })
-                    NavigationBarItem(shown == "favorites", { tab = "favorites" }, { Icon(Ic.Star, null) }, label = { Text("Favorites") })
-                    if (Ha.cams.isNotEmpty()) NavigationBarItem(shown == "cameras", { tab = "cameras" }, { Icon(Ic.Camera, null) }, label = { Text("Cameras") })
-                }
-            },
-        ) { pad ->
-            // the Scaffold's insets leave out the keyboard: while searching, the last results scroll above it
-            Box(Modifier.padding(pad).consumeWindowInsets(pad).imePadding()) {
-                when (shown) {
-                    "cameras" -> CamerasScreen { full = it }
-                    "favorites" -> TileGrid(listOf(Room("favorites", "", false, favs.map { Spot(it, false, false) })),
-                        "No favorites yet\nTap the star next to a device in Edit home.".takeIf { live || Ha.layout?.strings("favorites").isNullOrEmpty() })
-                    else -> {
-                        val grid = rememberLazyGridState()
-                        // the grid keeps its place by the first visible tile's key: new results start at the top instead
-                        LaunchedEffect(q) { if (!q.isNullOrBlank()) grid.scrollToItem(0) }
-                        TileGrid(search(arrange(Ha.sections, Ha.layout), q.orEmpty()), if (!q.isNullOrBlank()) "No matches" else "No devices to show".takeIf { live }, grid)
                     }
                 }
             }
         }
     }
 }
+
+/** System bars and the camera cutout: what the rail, the top bar and the content keep clear of. */
+val Bars @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+
+/** A window of 600 dp or wider (tablets, an unfolded foldable, a phone on its side, a wide split screen): the rail instead of the bottom bar. */
+@Composable
+fun wide() = LocalConfiguration.current.screenWidthDp >= 600
+
+/** Fills the space, but as a column of at most [max] in its middle: lists and settings on a tablet. Narrower windows are unchanged. */
+fun Modifier.readable(max: Dp = 640.dp) = fillMaxSize().wrapContentWidth().widthIn(max = max).fillMaxWidth()
+
+/** [readable] for a list: it stays full width so dragging in the side margins scrolls it too, with its rows in the middle [max]. */
+@Composable
+fun ReadableList(pad: PaddingValues, state: LazyListState, max: Dp = 640.dp, content: LazyListScope.() -> Unit) =
+    BoxWithConstraints(Modifier.padding(pad)) {
+        LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(horizontal = ((maxWidth - max) / 2).coerceAtLeast(0.dp)), content = content)
+    }
 
 /** The top bar's search field: focused with the keyboard up when [focus] (it just opened); the keyboard's search key hides the keyboard. */
 @Composable
@@ -192,7 +224,8 @@ fun SignIn() {
         scope.launch { try { Ha.login(server, user, pass, code) } catch (e: Msg) { error = e.message }; busy = false }
     }
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(28.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(28.dp)
+            .wrapContentWidth().widthIn(max = 480.dp), // a form, not a banner, on a tablet
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(Ic.Home, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
@@ -229,7 +262,8 @@ fun TileGrid(rooms: List<Room>, empty: String?, grid: LazyGridState = rememberLa
     if (empty != null && rooms.all { it.tiles.isEmpty() }) Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Text(empty, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
-    LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize().alpha(if (live) 1f else 0.6f), grid, contentPadding = PaddingValues(12.dp),
+    // 2 columns on every phone held upright; wider windows fit more (larger tiles there: tablets are read from across the room)
+    LazyVerticalGrid(GridCells.Adaptive(if (wide()) 170.dp else 140.dp), Modifier.fillMaxSize().alpha(if (live) 1f else 0.6f), grid, contentPadding = PaddingValues(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         for (r in rooms) {
             if (r.title.isNotEmpty()) item(key = "h:" + r.key, span = { GridItemSpan(maxLineSpan) }) {
@@ -595,8 +629,8 @@ fun Wheel(hue: Float, sat: Float, send: (Float, Float) -> Unit) {
 fun Settings(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val version = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
-    Scaffold(topBar = { TopAppBar(title = { Text("Settings") }, navigationIcon = { IconButton(onBack) { Icon(Ic.Back, "Back") } }) }) { pad ->
-        Column(Modifier.padding(pad)) {
+    Scaffold(contentWindowInsets = Bars, topBar = { TopAppBar(title = { Text("Settings") }, navigationIcon = { IconButton(onBack) { Icon(Ic.Back, "Back") } }, windowInsets = Bars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)) }) { pad ->
+        Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).readable()) { // a short split screen can cut it
             for ((k, v) in listOf("Server" to Ha.base.orEmpty(), "Signed in as" to Ha.user, "Version" to version.orEmpty()))
                 ListItem(headlineContent = { Text(v) }, overlineContent = { Text(k) })
             val uri = LocalUriHandler.current
@@ -682,8 +716,8 @@ fun EditHome(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Edit home") }, navigationIcon = { IconButton(onBack) { Icon(Ic.Back, "Done") } }, actions = {
+    Scaffold(contentWindowInsets = Bars, topBar = {
+        TopAppBar(title = { Text("Edit home") }, navigationIcon = { IconButton(onBack) { Icon(Ic.Back, "Done") } }, windowInsets = Bars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top), actions = {
             Box {
                 IconButton({ more = true }) { Icon(Ic.More, "More options") }
                 DropdownMenu(more, { more = false }) {
@@ -696,7 +730,7 @@ fun EditHome(onBack: () -> Unit) {
             }
         })
     }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = list) {
+        ReadableList(pad, list) {
             for ((ri, r) in rooms.withIndex()) {
                 item(key = "h:" + r.key) {
                     Row(Modifier.animateItem().fillMaxWidth().padding(start = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -792,11 +826,11 @@ fun EditFavorites(onBack: () -> Unit) {
         list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
         Ha.saveLayout(l)
     }
-    Scaffold(topBar = { TopAppBar(title = { Text("Edit favorites") }, navigationIcon = { IconButton(onBack) { Icon(Ic.Back, "Done") } }) }) { pad ->
+    Scaffold(contentWindowInsets = Bars, topBar = { TopAppBar(title = { Text("Edit favorites") }, navigationIcon = { IconButton(onBack) { Icon(Ic.Back, "Done") } }, windowInsets = Bars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)) }) { pad ->
         if (favs.isEmpty()) Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("No favorites yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), list) {
+        ReadableList(pad, list) {
             itemsIndexed(favs, key = { _, t -> t.id }) { i, t ->
                 val e = Ha.ents[t.id]
                 Row(Modifier.animateItem().fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {

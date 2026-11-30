@@ -133,7 +133,8 @@ nothing is written to Home Assistant. The layout can be exported to a file and i
 
 - Top bar: title "Home", a magnifier ("Search", below), a pencil ("Edit home") → the editor (below), a gear → Settings. A slim banner under it when not connected: "Connecting…" or
   "Can't reach Home Assistant" (tap retries now). While not connected tiles are dimmed and taps do nothing.
-- Sections per area, each a 2-column grid of tiles (rounded cards: icon, name, one-line state). Within a section,
+- Sections per area, each a grid of tiles (2 columns on a phone held upright, more on wider windows: "Tablets and
+  foldables"; rounded cards: icon, name, one-line state). Within a section,
   controls first, then settings and readings, each sorted by name. "On"-like tiles are tinted: lights by their
   `rgb_color` when on (fallback amber, also for near-white colors, which would vanish on a light background), other
   controls by the accent color when active (column "Active" below). The tile's background takes the tint at 22%; its
@@ -309,7 +310,7 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
 - `favorites(sections, layout)` (pure, unit-tested) → the tiles whose ids are in `favorites`, in that order, that are
   current in any section; each shows its full name (out of its room, as a moved tile). Hidden on Home doesn't matter.
   An id that is not current stays stored (it comes back in place when the device does).
-- The tab draws them as one 2-column grid without headers; tiles behave exactly as on Home (tap, long-press, sheet,
+- The tab draws them as one grid without headers (columns as on Home); tiles behave exactly as on Home (tap, long-press, sheet,
   "Unlock …?" confirm). Dimmed and not tappable while not connected, as Home.
 - "Edit favorites" (a full screen from the pencil): a row per favorite (domain icon, full name, move up / move down,
   filled star to remove it), "Done" / back arrow; with none left it says "No favorites yet". iOS rows also drag. Moving saves `favorites` = the current favorites
@@ -319,7 +320,8 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
 
 - Bottom tabs "Home", "Favorites" and "Cameras" (the Cameras tab only when there is at least one camera; if the last
   camera goes while it is open, Home shows and stays when cameras return; signing in again starts on Home).
-- A vertical list of 16:9 cards, one per camera, name under each. Cards on screen play live, muted, at once:
+- A vertical list of 16:9 cards, one per camera, name under each (a grid of cards at least 300 dp wide on wider
+  Android windows). Cards on screen play live, muted, at once:
   - if `camera/capabilities` lists `hls`: `camera/stream` → play the HLS URL (iOS `AVPlayer`; Android ExoPlayer
     `HlsMediaSource`, low-latency live config, target offset ~2 s). Home Assistant serves low-latency HLS (H.264,
     1 s parts), so first frame should be ~1–2 s. While waiting, show the snapshot poster (below) or a dark placeholder
@@ -334,7 +336,8 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
   - Snapshot: `<base>` + `attributes.entity_picture` (it carries a `token=` query; no auth header). It may answer 500
     (some cameras can't make stills): then there's no poster.
 - Cards scrolled off screen stop their player. `unavailable` camera: dimmed card "Unavailable", no player.
-- Tap a card → full-screen live view of that camera (black background, aspect-fit, pinch to zoom, rotates to landscape,
+- Tap a card → full-screen live view of that camera (black background, aspect-fit, pinch to zoom, rotates to landscape on a phone (Android: not on a tablet or an unfolded foldable,
+  or in split screen, which keep their orientation),
   close button / back). Same player logic. (iOS allows landscape app-wide, so Home and Cameras rotate too.)
 - Pan / tilt (full-screen view only): a camera can move when its registry platform (`pl` in `list_for_display`) is
   `onvif`, or when it is the only shown camera in its area and that area holds a hidden (`hb`) `onvif` camera. The
@@ -345,6 +348,22 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
   `onvif.ptz {"pan":"LEFT"|"RIGHT"}` or `{"tilt":"UP"|"DOWN"}` with `"move_mode":"ContinuousMove","speed":0.5,
   "continuous_duration":1`. Tap only, no hold: the picture lags ~2 s, so holding overshoots. RelativeMove is not used:
   the C210 rejects it. No zoom buttons (pinch is the zoom).
+
+## Tablets and foldables (Android)
+
+Layout follows the window, not the device: a split screen, a freeform window, a folded or unfolded foldable and a
+rotation each get the layout for the size they have, with no orientation lock anywhere (the full-screen camera's
+landscape turn is phone-only, above).
+- A window 600 dp or wider (tablets, an unfolded foldable, a phone on its side) shows a navigation rail at the start
+  with the same tabs, centered vertically, instead of the bottom bar.
+- Home and Favorites tiles: `GridCells.Adaptive` with a 140 dp minimum (2 columns on a phone held upright at the default
+  display size, 320 dp included), 170 dp on 600 dp and wider windows (bigger tiles on wall-mounted tablets). Tiles use the full width.
+- Cameras: `GridCells.Adaptive(300 dp)` (one column on a phone and a 7" tablet held upright, 2 on most phones on their side; 2 on a 10" one held upright, 3 on its side).
+- Settings, Edit home and Edit favorites are a centered column of at most 640 dp, sign-in at most 480 dp; the detail
+  sheet is Material's (at most 640 dp, centered).
+- Nothing resets on a fold, unfold, rotation or resize: the activity handles those configuration changes itself
+  (manifest `configChanges`, including density, color mode and a keyboard attached or removed), and the open tab, search, Settings/editor and full-screen camera are also saveable state.
+- Play listing: `phoneScreenshots`, plus landscape `sevenInchScreenshots` and `tenInchScreenshots` from tablet emulators.
 
 ## Settings
 

@@ -13,8 +13,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.rotate
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -53,8 +55,9 @@ import org.json.JSONObject
 
 @Composable
 fun CamerasScreen(onOpen: (String) -> Unit) {
-    // LazyColumn disposes cards that leave the screen, which stops their players
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    // the lazy grid disposes cards that leave the screen, which stops their players; one column on a phone held upright
+    LazyVerticalGrid(GridCells.Adaptive(300.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         items(Ha.cams, key = { it.id }) { t ->
             Column {
                 CameraView(t.id, Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(RoundedCornerShape(16.dp)).clickable { onOpen(t.id) })
@@ -68,11 +71,16 @@ fun CamerasScreen(onOpen: (String) -> Unit) {
 fun FullCamera(id: String, onClose: () -> Unit) {
     val activity = LocalContext.current as Activity
     val view = LocalView.current
+    // a phone turns the video sideways; tablets, unfolded foldables and split-screen panes (a tablet's too) keep their orientation
+    val phone = LocalConfiguration.current.smallestScreenWidthDp < 600 && !activity.isInMultiWindowMode
+    DisposableEffect(phone) {
+        if (phone) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
     DisposableEffect(Unit) {
         val bars = WindowCompat.getInsetsController(activity.window, view)
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         bars.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; bars.show(WindowInsetsCompat.Type.systemBars()) }
+        onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
     }
     var scale by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
