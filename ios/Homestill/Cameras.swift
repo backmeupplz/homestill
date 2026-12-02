@@ -134,7 +134,9 @@ struct CameraFeed: View {
         let poster = Task { if let i = await snapshot(base) { if !ready { still = i } } }
         defer { poster.cancel() }
         let caps = try? await ha.call(["type": "camera/capabilities", "entity_id": cam.id]) as? [String: Any]
-        if (caps?["frontend_stream_types"] as? [String])?.contains("hls") == true {
+        // ponytail: AVPlayer never presents a client certificate (its resource loader isn't asked), so with one it's snapshots;
+        // a localhost proxy through ClientCert.session would bring video back if anyone needs it
+        if ClientCert.shared.identity == nil, (caps?["frontend_stream_types"] as? [String])?.contains("hls") == true {
             for attempt in 0..<2 {
                 guard let r = try? await ha.call(["type": "camera/stream", "entity_id": cam.id]) as? [String: Any],
                       let path = r["url"] as? String, let url = URL(string: base + path) else { break } // no stream: snapshots
@@ -162,7 +164,7 @@ struct CameraFeed: View {
     /// `<base>` + `entity_picture` (carries its own token); nil when the camera can't make a still (HTTP 500).
     private func snapshot(_ base: String) async -> UIImage? {
         guard let pic = ha.tile(cam.id)?.picture ?? cam.picture, let url = URL(string: base + pic),
-              let res = try? await URLSession.shared.data(from: url), (res.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+              let res = try? await ClientCert.shared.session.data(from: url), (res.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return UIImage(data: res.0)
     }
 }

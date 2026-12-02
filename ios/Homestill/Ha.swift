@@ -494,6 +494,8 @@ extension Ha {
     var cameras: [Tile] = []
     var userName: String?
     var signInMessage: String?
+    /// The client certificate's name (mTLS); nil = none.
+    private(set) var certName: String?
     var needsCode = false
     var toast: String?
     var unlockAsk: Tile?
@@ -527,6 +529,9 @@ extension Ha {
 
     init() {
         if let acc = Self.keychain() { base = acc["base"]; refresh = acc["refresh"] }
+        if let c = Self.keychain("cert"), let d = Data(base64Encoded: c["p12"] ?? ""), let id = ClientCert.identity(d, c["password"] ?? "") {
+            ClientCert.shared.use(id); certName = ClientCert.name(id)
+        }
         if base != nil, let d = try? Data(contentsOf: Self.snapshotURL), let s = try? JSONDecoder().decode(Snapshot.self, from: d) {
             home = s.home; cameras = s.cameras
         }
@@ -610,7 +615,7 @@ extension Ha {
         let token = try await accessToken()
         guard let base, let url = URL(string: base.replacingOccurrences(of: "http", with: "ws", options: .anchored) + "/api/websocket")
         else { throw HaError.signedOut }
-        let task = URLSession.shared.webSocketTask(with: url)
+        let task = ClientCert.shared.session.webSocketTask(with: url)
         task.maximumMessageSize = 64 << 20 // the first states event of a big home is several MB
         ws = task; task.resume()
         var heartbeat: Task<Void, Never>?
@@ -779,9 +784,9 @@ extension Ha {
         for c in Self.candidates(server) {
             guard let u = URL(string: c + "/auth/providers") else { continue }
             var req = URLRequest(url: u); req.timeoutInterval = 6
-            guard let res = try? await URLSession.shared.data(for: req), (res.1 as? HTTPURLResponse)?.statusCode == 200 else { continue }
+            guard let res = try? await ClientCert.shared.session.data(for: req), (res.1 as? HTTPURLResponse)?.statusCode == 200 else { continue }
             found = c
-            let j = try? JSONSerialization.jsonObject(with: res.0)
+            guard let j = try? JSONSerialization.jsonObject(with: res.0) else { signInMessage = "Something else answered instead of Home Assistant, like a login page. If your server asks for a client certificate, tap Use a client certificate."; return }
             let list = (j as? [String: Any])?["providers"] as? [[String: Any]] ?? j as? [[String: Any]] ?? []
             if !list.contains(where: { $0["type"] as? String == "homeassistant" }) {
                 signInMessage = "This server needs a sign-in method Homestill doesn't support yet."; return
@@ -843,11 +848,11 @@ extension Ha {
     /// Revokes the refresh token (best effort), wipes storage and caches. A session that `ended` keeps the Home layout.
     func signOut(revoke: Bool = true, ended: Bool = false) {
         let (b, r) = (base, refresh)
-        if revoke, let b, let r {
-            Task {
-                let code = (try? await post(b + "/auth/token", form: ["token": r, "action": "revoke"]))?.1
-                logger.info("revoke: HTTP \(code ?? -1, privacy: .public)")
-            }
+        // started now, on the session that still has the certificate (useCert(nil) below invalidates it once its tasks finish)
+        if revoke, let b, let r, let req = Self.request(b + "/auth/token", form: ["token": r, "action": "revoke"]) {
+            ClientCert.shared.session.dataTask(with: req) { _, res, _ in
+                logger.info("revoke: HTTP \((res as? HTTPURLResponse)?.statusCode ?? -1, privacy: .public)")
+            }.resume()
         }
         ws?.cancel(with: .goingAway, reason: nil)
         loop?.cancel(); loop = nil
@@ -857,23 +862,41 @@ extension Ha {
         conn = .connecting; needsCode = false; signInMessage = ended ? HaError.signedOut.errorDescription : nil
         Self.saveKeychain(nil)
         try? FileManager.default.removeItem(at: Self.snapshotURL)
-        if !ended { resetLayout() }
+        if !ended { resetLayout(); _ = useCert(nil) } // a session that ended keeps the layout and the certificate
+    }
+
+    /// Imports a .p12 / .pfx as the client certificate (nil removes it); returns an error to show.
+    func useCert(_ p12: Data?, password: String = "") -> String? {
+        var id: SecIdentity?
+        if let p12 {
+            id = ClientCert.identity(p12, password)
+            if id == nil { return "Wrong password, or that file has no certificate with its key." }
+            Self.saveKeychain(["p12": p12.base64EncodedString(), "password": password], account: "cert")
+        } else { Self.saveKeychain(nil, account: "cert") }
+        ClientCert.shared.use(id); certName = id.flatMap(ClientCert.name)
+        reconnect()
+        return nil
     }
 
     // MARK: HTTP
 
     private func post(_ url: String, json: [String: Any]? = nil, form: [String: String]? = nil) async throws -> (Data, Int) {
-        guard let u = URL(string: url) else { throw HaError.server("Bad URL") }
+        guard let req = Self.request(url, json: json, form: form) else { throw HaError.server("Bad URL") }
+        let (d, r) = try await ClientCert.shared.session.data(for: req)
+        return (d, (r as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    static func request(_ url: String, json: [String: Any]? = nil, form: [String: String]? = nil) -> URLRequest? {
+        guard let u = URL(string: url) else { return nil }
         var req = URLRequest(url: u); req.httpMethod = "POST"; req.timeoutInterval = 15
         if let json {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try JSONSerialization.data(withJSONObject: json)
+            req.httpBody = try? JSONSerialization.data(withJSONObject: json)
         } else if let form {
             req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            req.httpBody = Data(Self.formBody(form).utf8)
+            req.httpBody = Data(formBody(form).utf8)
         }
-        let (d, r) = try await URLSession.shared.data(for: req)
-        return (d, (r as? HTTPURLResponse)?.statusCode ?? 0)
+        return req
     }
 
     static func formBody(_ f: [String: String]) -> String {
@@ -893,21 +916,55 @@ extension Ha {
         try? d.write(to: Self.snapshotURL, options: .atomic)
     }
 
-    private static let kq: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "homestill", kSecAttrAccount as String: "account"]
+    private static func kq(_ account: String) -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "homestill", kSecAttrAccount as String: account] }
 
-    static func keychain() -> [String: String]? {
-        var q = kq; q[kSecReturnData as String] = true
+    /// "account": base URL + refresh token; "cert": the client certificate's .p12 (base64) + its password.
+    static func keychain(_ account: String = "account") -> [String: String]? {
+        var q = kq(account); q[kSecReturnData as String] = true
         var r: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &r) == errSecSuccess, let d = r as? Data else { return nil }
         return try? JSONDecoder().decode([String: String].self, from: d)
     }
 
-    static func saveKeychain(_ v: [String: String]?) {
-        SecItemDelete(kq as CFDictionary)
+    static func saveKeychain(_ v: [String: String]?, account: String = "account") {
+        SecItemDelete(kq(account) as CFDictionary)
         guard let v else { return }
-        var q = kq
+        var q = kq(account)
         q[kSecValueData as String] = try? JSONEncoder().encode(v)
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(q as CFDictionary, nil)
+    }
+}
+
+/// The client certificate (mTLS), shown to any server that asks for one: every request and the WebSocket go through `session`.
+final class ClientCert: NSObject, URLSessionDelegate, @unchecked Sendable {
+    static let shared = ClientCert()
+    private(set) var identity: SecIdentity?
+    private(set) var session = URLSession(configuration: .default)
+
+    /// A new session per certificate, so no connection or TLS session from before is reused.
+    func use(_ id: SecIdentity?) {
+        identity = id
+        let old = session
+        session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+        old.finishTasksAndInvalidate()
+    }
+
+    func urlSession(_ session: URLSession, didReceive c: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        guard c.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate, let identity else { return (.performDefaultHandling, nil) }
+        return (.useCredential, URLCredential(identity: identity, certificates: nil, persistence: .forSession))
+    }
+
+    static func identity(_ p12: Data, _ password: String) -> SecIdentity? {
+        var items: CFArray?
+        guard SecPKCS12Import(p12 as CFData, [kSecImportExportPassphrase as String: password] as CFDictionary, &items) == errSecSuccess,
+              let id = (items as? [[String: Any]])?.first?[kSecImportItemIdentity as String] else { return nil }
+        return (id as! SecIdentity)
+    }
+
+    static func name(_ id: SecIdentity) -> String? {
+        var c: SecCertificate?
+        SecIdentityCopyCertificate(id, &c)
+        return c.flatMap { SecCertificateCopySubjectSummary($0) as String? }
     }
 }

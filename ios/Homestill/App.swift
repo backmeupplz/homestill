@@ -1,5 +1,6 @@
 import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main struct HomestillApp: App {
     @Environment(\.scenePhase) private var phase
@@ -66,6 +67,9 @@ struct SignIn: View {
     @State private var pass = ""
     @State private var code = ""
     @State private var busy = false
+    @State private var importing = false
+    @State private var p12: Data?
+    @State private var certPass = ""
 
     var body: some View {
         ScrollView {
@@ -84,6 +88,12 @@ struct SignIn: View {
                         field("Username", text: $user).textContentType(.username)
                         SecureField("Password", text: $pass).textContentType(.password).padding(14)
                             .background(.fill.tertiary, in: .rect(cornerRadius: 12)).onSubmit(go)
+                        HStack {
+                            Button { importing = true } label: {
+                                if let n = ha.certName { Text("Client certificate: \(n)") } else { Text("Use a client certificate") }
+                            }.lineLimit(1)
+                            if ha.certName != nil { Button("Remove", role: .destructive) { _ = ha.useCert(nil) } }
+                        }.font(.subheadline)
                     }
                 }
                 if let m = ha.signInMessage { Text(m).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center) }
@@ -97,6 +107,17 @@ struct SignIn: View {
                 .buttonStyle(.borderedProminent).disabled(busy)
             }
             .padding(.horizontal, 24).frame(maxWidth: 480)
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.pkcs12]) { r in
+            guard case .success(let url) = r else { return }
+            let ok = url.startAccessingSecurityScopedResource()
+            defer { if ok { url.stopAccessingSecurityScopedResource() } }
+            certPass = ""; p12 = try? Data(contentsOf: url)
+        }
+        .alert("Certificate password", isPresented: Binding { p12 != nil } set: { if !$0 { p12 = nil } }) {
+            SecureField("Password", text: $certPass)
+            Button("Import") { ha.signInMessage = ha.useCert(p12, password: certPass); p12 = nil }
+            Button("Cancel", role: .cancel) { p12 = nil }
         }
     }
 
@@ -134,7 +155,7 @@ struct SettingsView: View {
 }
 
 /// Launch arguments for driving the app without taps (Debug only; Release ignores them):
-/// `-signout 1`, `-server URL -user U -pass P` (when signed out), `-badtoken 1`, `-noconnect 1` (draw the cache only),
+/// `-signout 1`, `-cert <.p12 path> -certpass P` (client certificate), `-server URL -user U -pass P` (when signed out), `-badtoken 1`, `-noconnect 1` (draw the cache only),
 /// `-tab cameras|favorites`, `-settings 1`, `-edit 1` (Edit home), `-detail <entity_id>`, `-camera <entity_id>` (full screen),
 /// `-tap <entity_id>` (taps a tile once synced; refused unless the server is localhost, so never on a real home).
 @MainActor enum Hooks {
@@ -149,6 +170,7 @@ struct SettingsView: View {
     static func launch() {
         let d = UserDefaults.standard
         if d.bool(forKey: "signout") { ha.signOut(revoke: false) } // tests never call a server but the demo; wipes the layout
+        if let c = d.string(forKey: "cert") { ha.signInMessage = ha.useCert(FileManager.default.contents(atPath: c), password: d.string(forKey: "certpass") ?? "") }
         if let s = d.string(forKey: "server"), let u = d.string(forKey: "user"), let p = d.string(forKey: "pass"), !ha.signedIn {
             Task { await ha.signIn(server: s, user: u, password: p) }
         }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.Network
+import android.security.KeyChain
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -32,7 +33,15 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.net.Socket
+import java.security.KeyStore
+import java.security.Principal
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509ExtendedKeyManager
+import javax.net.ssl.X509TrustManager
 import kotlin.coroutines.resume
 
 const val CLIENT_ID = "https://git.borodutch.com/backmeupplz/homestill"
@@ -53,7 +62,8 @@ object Ha {
     private lateinit var layoutPrefs: SharedPreferences // the phone's Home layout: kept when a session ends, deleted on sign-out
     private val main = Handler(Looper.getMainLooper())
     private val scope = MainScope()
-    val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).build()
+    var cert by mutableStateOf<String?>(null); private set // KeyChain alias of the client certificate (mTLS); null = none
+    var http: OkHttpClient = client(); private set
 
     var base by mutableStateOf<String?>(null); private set // non-null = signed in
     private var refresh: String? = null
@@ -96,6 +106,7 @@ object Ha {
         layout = layoutPrefs.getString("layout", null)?.let { runCatching { JSONObject(it) }.getOrNull() } // broken = default
         base = prefs.getString("base", null)
         refresh = prefs.getString("refresh", null)
+        prefs.getString("cert", null)?.let { cert = it; http = client() }
         if (base != null) loadCache()
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(n: Network) = main.post {
@@ -107,6 +118,33 @@ object Ha {
     }
 
     // ---- HTTP + auth ----
+
+    /** Presents [cert] whenever a server asks for a client certificate. Rebuilt when [cert] changes, so no pooled connection or
+     *  resumed TLS session from before is reused. ExoPlayer (HttpsURLConnection) gets the same socket factory. */
+    private fun client(): OkHttpClient {
+        val alias = cert
+        val tm = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(null as KeyStore?) }.trustManagers[0] as X509TrustManager
+        val km = object : X509ExtendedKeyManager() {
+            override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = alias
+            override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?) = alias?.let { arrayOf(it) }
+            override fun getCertificateChain(a: String?) = a?.let { runCatching { KeyChain.getCertificateChain(app, it) }.getOrNull() } // null: removed from settings
+            override fun getPrivateKey(a: String?) = a?.let { runCatching { KeyChain.getPrivateKey(app, it) }.getOrNull() }
+            override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?) = null
+            override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?) = null
+        }
+        val ssl = SSLContext.getInstance("TLS").apply { init(arrayOf(km), arrayOf(tm), null) }
+        HttpsURLConnection.setDefaultSSLSocketFactory(ssl.socketFactory)
+        return OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).sslSocketFactory(ssl.socketFactory, tm).build()
+    }
+
+    /** Picks (alias from KeyChain.choosePrivateKeyAlias) or removes (null) the client certificate. Main thread. */
+    fun useCert(alias: String?) {
+        if (alias == cert) return
+        cert = alias
+        prefs.edit().putString("cert", alias).apply()
+        val old = http; http = client(); scope.launch(Dispatchers.IO) { old.connectionPool.evictAll() } // closing TLS sockets writes
+        if (base != null) connectNow()
+    }
 
     private fun exec(r: Request): Pair<Int, String> = http.newCall(r).execute().use { it.code to it.body.string() }
     private fun post(url: String, body: RequestBody) = exec(Request.Builder().url(url).post(body).build())
@@ -122,7 +160,7 @@ object Ha {
         for (b in candidates(input)) {
             val text = try { exec(Request.Builder().url("$b/auth/providers").build()).second } catch (e: IOException) { lastErr = e; continue } catch (e: IllegalArgumentException) { throw Msg("That address doesn't look right.") }
             val list = runCatching { JSONObject(text).getJSONArray("providers") }.getOrElse { runCatching { JSONArray(text) }.getOrNull() }
-                ?: throw Msg("That doesn't look like Home Assistant.")
+                ?: throw Msg("Something else answered instead of Home Assistant, like a login page. If your server asks for a client certificate, tap Use a client certificate.")
             if ((0 until list.length()).none { list.getJSONObject(it).optString("type") == "homeassistant" })
                 throw Msg("This server needs a sign-in method Homestill doesn't support yet.")
             return b
@@ -193,11 +231,14 @@ object Ha {
     }
 
     fun signOut(why: String? = null) {
-        val b = base; val r = refresh
-        if (why == null && b != null && r != null) scope.launch(Dispatchers.IO) { runCatching { post("$b/auth/token", FormBody.Builder().add("token", r).add("action", "revoke").build()) } }
-        close(); prefs.edit().clear().apply(); cacheFile.delete()
-        if (why == null) saveLayout(null) // a session that ended keeps the layout
+        val b = base; val r = refresh; val c = http // the revoke still needs the certificate useCert(null) drops below
+        if (why == null && b != null && r != null) scope.launch(Dispatchers.IO) {
+            runCatching { c.newCall(Request.Builder().url("$b/auth/token").post(FormBody.Builder().add("token", r).add("action", "revoke").build()).build()).execute().close() } }
+        close(); cacheFile.delete()
+        val e = prefs.edit().clear(); if (why != null) e.putString("cert", cert); e.apply() // a session that ended keeps the certificate
+        if (why == null) saveLayout(null) // and the layout
         base = null; refresh = null; access = null; expiresAt = 0; user = ""; notice = why
+        if (why == null) useCert(null)
         ents.clear(); pending.clear(); sections = emptyList(); cams = emptyList(); ptz = emptyMap(); reg = null; devArea = null; areas = null
     }
 

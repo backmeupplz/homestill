@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.security.KeyChain
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +14,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -243,6 +245,12 @@ fun SignIn() {
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(pass, { pass = it }, Modifier.fillMaxWidth(), label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go), keyboardActions = go)
+            val act = LocalActivity.current
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ act?.let { a -> KeyChain.choosePrivateKeyAlias(a, { alias -> if (alias != null) a.runOnUiThread { Ha.useCert(alias) } }, null, null, null, Ha.cert) } },
+                    Modifier.weight(1f)) { Text(Ha.cert?.let { "Client certificate: $it" } ?: "Use a client certificate", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (Ha.cert != null) TextButton({ Ha.useCert(null) }) { Text("Remove") }
+            }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp)) }
         Spacer(Modifier.height(24.dp))

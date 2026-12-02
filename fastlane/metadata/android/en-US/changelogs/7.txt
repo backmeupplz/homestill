@@ -1,0 +1,1 @@
+Homestill 1.0.6 signs in to Home Assistant behind a proxy that asks for a client certificate, such as Cloudflare Access with mTLS: tap "Use a client certificate" on the sign-in screen and choose yours. If a login page answers instead of Home Assistant, the app now says so.

@@ -48,7 +48,18 @@ nothing is written to Home Assistant. The layout can be exported to a file and i
 - Fields: server URL, username, password. URL normalization: trim, drop trailing `/`; no scheme → try `https://` then
   `http://` (first that answers `GET /auth/providers` wins).
 - `GET <base>/auth/providers`: must list a provider of type `homeassistant`, else show "This server needs a sign-in
-  method Homestill doesn't support yet."
+  method Homestill doesn't support yet." An answer that isn't JSON (a proxy's login page, e.g. Cloudflare Access) → "Something
+  else answered instead of Home Assistant, like a login page. If your server asks for a client certificate, tap Use a
+  client certificate."
+- Client certificate (mTLS), for a proxy in front of Home Assistant that asks for one (Cloudflare Access with mTLS, nginx
+  `ssl_verify_client`): under the password a "Use a client certificate" button; once chosen it reads "Client certificate:
+  <name>" with "Remove" beside it. It is presented whenever a server asks for one, on every request, the WebSocket and
+  snapshots; a change reconnects with fresh connections (no pooled socket or TLS session from before).
+  - Android: `KeyChain.choosePrivateKeyAlias` (certificates installed in system settings, the ones the Home Assistant app
+    uses); the alias is stored in the prefs. ExoPlayer presents it too (`HttpsURLConnection` default socket factory).
+  - iOS: a `.p12`/`.pfx` file (file picker, then its password); the file and password are stored in the Keychain. AVPlayer
+    never presents a client certificate, so with one, camera cards show snapshots instead of HLS.
+  - Kept when a session ends (`invalid_grant`), removed on sign-out.
 - `CLIENT_ID = "https://git.borodutch.com/backmeupplz/homestill"` on both platforms; `redirect_uri` = the same string
   (same origin as the client id, so Home Assistant never fetches it). It names the app in the user's HA token list.
 - Flow (JSON bodies):
@@ -337,7 +348,7 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
     with a spinner. On a playback error request a new stream URL once, then show "Stream unavailable". If
     `camera/stream` itself fails (the demo's cameras list `hls` but answer `start_stream_failed`), fall back to the
     snapshot refresh below.
-  - otherwise: refresh the snapshot every 1 s.
+  - otherwise (or on iOS with a client certificate): refresh the snapshot every 1 s.
   - Socket drop and reconnect: a stream that is playing keeps playing through a drop (HLS is plain HTTP), and so does
     the snapshot refresh of a card without a stream. When the socket is Live again, every card that isn't playing a
     stream (snapshots only, still loading, stalled, or "Stream unavailable") asks for a stream again, with its one
@@ -392,6 +403,9 @@ landscape turn is phone-only, above).
 - Control testing happens only against the throwaway demo server (`tools/demo-ha.sh`: Docker Home Assistant with the
   `demo` integration on :8124, user `demo` / `demo-pass`; emulator uses `http://10.0.2.2:8124`). Its rooms hold one of
   most domains above, and a stub `onvif` integration adds `camera.gate_camera` (Garden) whose `onvif.ptz` service
-  stores the last call's data in the camera's `last_ptz` attribute. The developer's real home server
+  stores the last call's data in the camera's `last_ptz` attribute. Client certificates: put nginx in front of the demo
+  (`ssl_verify_client optional`, redirect to a login page unless `$ssl_client_verify = SUCCESS`, WebSocket upgrade
+  headers), trust its test CA in the simulator (`simctl keychain add-root-cert`) or a debug-only network security config,
+  and install the client `.p12` (Android settings; iOS Debug launch flag `-cert <path> -certpass P`). The developer's real home server
   holds real door locks and lights people are using: sign in, look, and watch the
   cameras, but never call a service on it from tests.
