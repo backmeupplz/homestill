@@ -1,4 +1,4 @@
-Homestill is a native Home Assistant app for Android that does two things well: controlling your devices by room and watching your cameras live. It is built in Kotlin with Jetpack Compose as a 4.2 MB download, and it deliberately leaves out dashboards, history, graphs, automations, and settings editing so the app stays light and opens fast.
+Homestill is a native Home Assistant app for Android that does two things well: controlling your devices by room and watching your cameras live. It is built in Kotlin with Jetpack Compose as a 4.3 MB download, and it deliberately leaves out dashboards, history, graphs, automations, and settings editing so the app stays light and opens fast.
 
 DEVICE CONTROLS BY ROOM
 Homestill pulls your rooms straight from your Home Assistant areas, so you do not have to build or maintain another dashboard. Tap a tile to flip a switch or run a scene, and press and hold when you want finer controls:
