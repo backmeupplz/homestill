@@ -440,4 +440,29 @@ import XCTest
         let old = #"{"home":[{"id":"kitchen","name":"Kitchen","tiles":[{"id":"light.k","name":"K","s":"on","a":{}}]}],"cameras":[]}"#
         XCTAssertNil(try? JSONDecoder().decode(Ha.Snapshot.self, from: Data(old.utf8)), "a cache from before keys is ignored")
     }
+
+    func testPalette() {
+        let both = t("light.a", "on", ["supported_color_modes": ["color_temp", "hs"], "min_color_temp_kelvin": 2200, "max_color_temp_kelvin": 6535])
+        XCTAssertEqual(Ha.swatch("cold", both), .kelvin(6535))
+        XCTAssertEqual(Ha.swatch("warm", both), .kelvin(2200))
+        XCTAssertEqual(Ha.swatch("9000K", both), .kelvin(6535))
+        XCTAssertEqual(Ha.swatch("4000K", both), .kelvin(4000))
+        XCTAssertEqual(Ha.swatch("0,100", both), .hs(0, 100))
+        XCTAssertNil(Ha.swatch("junk", both))
+        let white = t("light.w", "on", ["supported_color_modes": ["color_temp"], "min_color_temp_kelvin": 2700, "max_color_temp_kelvin": 6500])
+        XCTAssertNil(Ha.swatch("0,100", white))
+        XCTAssertEqual(Ha.swatch("cold", white), .kelvin(6500))
+        let rgb = t("light.r", "on", ["supported_color_modes": ["rgb"]])
+        XCTAssertEqual(Ha.swatch("cold", rgb), .kelvin(6500))
+        XCTAssertEqual(Ha.swatch("warm", rgb), .kelvin(2000))
+        XCTAssertNil(Ha.swatch("cold", t("light.d", "on", ["supported_color_modes": ["brightness"]])))
+        XCTAssertEqual(Ha.paletteEntry(t("light.a", "on", ["color_mode": "color_temp", "color_temp_kelvin": 4000, "hs_color": [27, 20]])), "4000K")
+        XCTAssertEqual(Ha.paletteEntry(t("light.a", "on", ["color_mode": "hs", "hs_color": [12.3, 99.6]])), "12,100")
+        XCTAssertEqual(Ha.paletteEntry(t("light.a", "on", ["color_mode": "rgbww", "hs_color": [200, 50]])), "200,50")
+        XCTAssertNil(Ha.paletteEntry(t("light.a", "off")))
+        XCTAssertEqual(Ha.parsePalette(nil), Ha.defaultPalette)
+        XCTAssertEqual(Ha.parsePalette("not json"), Ha.defaultPalette)
+        XCTAssertEqual(Ha.parsePalette("[]"), [])
+        XCTAssertEqual(Ha.parsePalette(#"["cold","0,100"]"#), ["cold", "0,100"])
+    }
 }

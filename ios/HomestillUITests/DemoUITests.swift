@@ -54,6 +54,31 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(v.hasPrefix("Hue 27") || v.hasPrefix("Hue 26"), v) // came back from the server
     }
 
+    func testPalette() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-signout", "1", "-server", "http://127.0.0.1:8124", "-user", "demo", "-pass", "demo-pass"]
+        app.launch()
+        let tile = app.descendants(matching: .any)["light.ceiling_lights"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 20))
+        tile.press(forDuration: 0.8)
+        let red = app.buttons["Hue 0°, saturation 100%"]
+        XCTAssertTrue(red.waitForExistence(timeout: 5))
+        red.tap()
+        let wheel = app.descendants(matching: .any)["wheel"]
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5))
+        let p = NSPredicate(format: "value BEGINSWITH 'Hue 0 degrees, saturation 100'")
+        wait(for: [expectation(for: p, evaluatedWith: wheel)], timeout: 5)
+        app.buttons["Edit"].tap()
+        red.tap() // removes it
+        XCTAssertFalse(red.waitForExistence(timeout: 1))
+        app.buttons["Add the current color"].tap() // the light is red now
+        XCTAssertTrue(red.waitForExistence(timeout: 2))
+        app.buttons["Reset"].tap()
+        app.buttons["Done"].tap()
+        app.buttons["Coolest white"].tap()
+        XCTAssertTrue(app.buttons["Hue 0°, saturation 100%"].exists)
+    }
+
     func testFullScreenCameraRotates() {
         let app = XCUIApplication()
         app.launchArguments = ["-signout", "1", "-server", "http://127.0.0.1:8124", "-user", "demo", "-pass", "demo-pass", "-tab", "cameras"]

@@ -174,6 +174,22 @@ nothing is written to Home Assistant. The layout can be exported to a file and i
     `{"color_temp_kelvin"}`; color wheel if modes include any of `hs rgb rgbw rgbww xy` (angle = hue, clockwise from
     red at 3 o'clock; distance from the center = saturation; white center; a thumb in the picked color at `hs_color`;
     tap or drag) → `{"hs_color":[h,s]}`. Sliders, bars and the wheel send on release and at most every 300 ms while dragging.
+    Between the warmth bar and the wheel, if modes include `color_temp` or a color mode: the palette (below).
+  - Palette: one list of preset entries for every light, stored on the phone next to the layout (kept on sign-out,
+    not in the layout export). Entries: `cold` / `warm` = the light's coolest / warmest white (`max_color_temp_kelvin` /
+    `min_color_temp_kelvin`, else 6500 / 2000), `<k>K` = a white (clamped into that range), `<h>,<s>` = a color.
+    Whites send `{"color_temp_kelvin"}` (Home Assistant turns it into a color on lights without `color_temp`); colors
+    send `{"hs_color":[h,s]}` and are left out on lights without a color mode. Default: `cold warm 0,100 30,100
+    60,100 120,100 240,100 300,100` (coolest white, warmest white, red, orange, yellow, green, blue, purple); a missing
+    or broken stored list = the default. Swatches are 36-pt circles with an outline in 44/48-pt targets, wrapping:
+    colors at full brightness, whites on the warmth bar's gradient over 2000…6500 K; tap = send at once. "Edit" turns
+    on editing ("Done" ends it): a tap removes a swatch (also the defaults), "+" appends the light's current color
+    (`color_mode` `color_temp` → `<color_temp_kelvin>K`, a color mode → `hs_color` rounded; disabled when there is none
+    or it is already in the list), "Reset" restores the default. Edits act on the whole list, also on a light that
+    hides some of it. Vectors (`swatch` / `paletteData`): modes `[color_temp, hs]` 2200…6535 K: `cold` → 6535,
+    `warm` → 2200, `9000K` → 6535, `4000K` → 4000, `0,100` → hs [0,100], `junk` → none; `[color_temp]` 2700…6500:
+    `0,100` → none, `cold` → 6500; `[rgb]` (no range): `cold` → 6500, `warm` → 2000; `[brightness]`: none. Current
+    color: `color_temp` 4000 (hs [27,20]) → `4000K`; `hs` [12.3, 99.6] → `12,100`; `rgbww` [200,50] → `200,50`; off → none.
   - fan: on/off + speed slider if `supported_features & 1` → `fan.set_percentage {"percentage"}`.
   - cover: Open / Stop / Close buttons (`cover.open_cover`/`stop_cover`/`close_cover`) + position slider if
     `supported_features & 4` → `cover.set_cover_position {"position"}`.
@@ -398,7 +414,8 @@ landscape turn is phone-only, above).
   controls before readings, prefix stripping, sort), state texts for the table above, tap decisions (lock, vacuum,
   media player, alarm never acting), the pan/tilt camera rule (own `onvif`; hidden `onvif` in the area of the only
   shown camera; two shown cameras in that area → none), token-needs-refresh decision, `arrange` and the layout
-  edits, hide/show all, import/export, `search`, `favorites` and their edits (the test vectors under "Customizing Home"). Android JUnit
+  edits, hide/show all, import/export, `search`, `favorites` and their edits (the test vectors under "Customizing Home"),
+  the light palette (its vectors above). Android JUnit
   (`testDebugUnitTest`), iOS XCTest target `HomestillTests`.
 - Control testing happens only against the throwaway demo server (`tools/demo-ha.sh`: Docker Home Assistant with the
   `demo` integration on :8124, user `demo` / `demo-pass`; emulator uses `http://10.0.2.2:8124`). Its rooms hold one of
