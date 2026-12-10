@@ -185,4 +185,32 @@ class ModelTest {
         assertEquals(listOf("https://ha.local:8123", "http://ha.local:8123"), candidates(" ha.local:8123/ "))
         assertEquals(listOf("http://10.0.2.2:8124"), candidates("http://10.0.2.2:8124/"))
     }
+
+    @Test fun palette() {
+        val both = JSONObject("""{"supported_color_modes":["color_temp","hs"],"min_color_temp_kelvin":2200,"max_color_temp_kelvin":6535}""")
+        fun d(p: String, a: JSONObject) = paletteData(p, a)?.toString()
+        assertEquals("""{"color_temp_kelvin":6535}""", d("cold", both))
+        assertEquals("""{"color_temp_kelvin":2200}""", d("warm", both))
+        assertEquals("""{"color_temp_kelvin":6535}""", d("9000K", both))
+        assertEquals("""{"color_temp_kelvin":4000}""", d("4000K", both))
+        assertEquals("""{"hs_color":[0,100]}""", d("0,100", both))
+        assertNull(d("junk", both))
+        val white = JSONObject("""{"supported_color_modes":["color_temp"],"min_color_temp_kelvin":2700,"max_color_temp_kelvin":6500}""")
+        assertNull(d("0,100", white))
+        assertEquals("""{"color_temp_kelvin":6500}""", d("cold", white))
+        val rgb = JSONObject("""{"supported_color_modes":["rgb"]}""")
+        assertEquals("""{"color_temp_kelvin":6500}""", d("cold", rgb))
+        assertEquals("""{"color_temp_kelvin":2000}""", d("warm", rgb))
+        assertNull(d("cold", JSONObject("""{"supported_color_modes":["brightness"]}""")))
+        assertEquals("4000K", paletteEntry(JSONObject("""{"color_mode":"color_temp","color_temp_kelvin":4000,"hs_color":[27,20]}""")))
+        assertEquals("12,100", paletteEntry(JSONObject("""{"color_mode":"hs","hs_color":[12.3,99.6]}""")))
+        assertEquals("200,50", paletteEntry(JSONObject("""{"color_mode":"rgbww","hs_color":[200,50]}""")))
+        assertNull(paletteEntry(JSONObject("""{"color_mode":null,"hs_color":null}""")))
+        assertEquals(DEFAULT_PALETTE, parsePalette(null))
+        assertEquals(DEFAULT_PALETTE, parsePalette("not json"))
+        assertEquals(emptyList<String>(), parsePalette("[]"))
+        assertEquals(listOf("cold", "0,100"), parsePalette("""["cold","0,100"]"""))
+        assertEquals(listOf("cold", "0,100"), parsePalette("""["cold","0,100","cold"]"""))
+        assertNull(paletteEntry(JSONObject("""{"color_mode":"hs","hs_color":[null,50]}""")))
+    }
 }

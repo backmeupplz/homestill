@@ -374,3 +374,30 @@ fun candidates(input: String): List<String> {
     val u = input.trim().trimEnd('/')
     return if ("://" in u) listOf(u) else listOf("https://$u", "http://$u")
 }
+
+/** The light sheet's palette (SPEC "Palette"): "cold"/"warm" = the light's coolest/warmest white, "<k>K" = a white, "<h>,<s>" = a color. */
+val DEFAULT_PALETTE = listOf("cold", "warm", "0,100", "30,100", "60,100", "120,100", "240,100", "300,100")
+
+/** The stored palette; missing or broken = the default, repeats dropped. */
+fun parsePalette(s: String?): List<String> =
+    s?.let { runCatching { JSONArray(it) }.getOrNull() }?.let { a -> List(a.length()) { a.optString(it) }.distinct() } ?: DEFAULT_PALETTE
+
+/** The `light.turn_on` data for palette entry [p] on a light with attributes [a]; null = the light can't show it (not drawn). */
+fun paletteData(p: String, a: JSONObject): JSONObject? {
+    val modes = a.strings("supported_color_modes")
+    val color = modes.any { it in HS_MODES }
+    if (!color && "color_temp" !in modes) return null
+    val hs = p.split(',').mapNotNull { it.toIntOrNull() }
+    if (hs.size == 2) return if (color) JSONObject().put("hs_color", JSONArray(hs)) else null
+    val lo = a.num("min_color_temp_kelvin")?.let(Math::round)?.toInt() ?: 2000
+    val hi = a.num("max_color_temp_kelvin")?.let(Math::round)?.toInt()?.coerceAtLeast(lo) ?: maxOf(6500, lo)
+    val k = when (p) { "cold" -> hi; "warm" -> lo; else -> p.removeSuffix("K").toIntOrNull()?.coerceIn(lo, hi) ?: return null }
+    return JSONObject().put("color_temp_kelvin", k) // Home Assistant turns it into a color on lights without color_temp
+}
+
+/** The light's current color as a palette entry ("+" in the editor); null when it has none (off, or no color mode). */
+fun paletteEntry(a: JSONObject): String? = when (a.str("color_mode")) {
+    "color_temp" -> a.num("color_temp_kelvin")?.let { "${Math.round(it)}K" }
+    in HS_MODES -> a.optJSONArray("hs_color")?.takeIf { it.length() == 2 && !it.isNull(0) && !it.isNull(1) }?.let { "${Math.round(it.optDouble(0))},${Math.round(it.optDouble(1))}" }
+    else -> null
+}

@@ -59,7 +59,7 @@ object Ha {
     private lateinit var app: Context
     private lateinit var prefs: SharedPreferences
     private lateinit var cacheFile: File
-    private lateinit var layoutPrefs: SharedPreferences // the phone's Home layout: kept when a session ends, deleted on sign-out
+    private lateinit var layoutPrefs: SharedPreferences // the phone's Home layout (kept when a session ends, deleted on sign-out) and light palette (kept)
     private val main = Handler(Looper.getMainLooper())
     private val scope = MainScope()
     var cert by mutableStateOf<String?>(null); private set // KeyChain alias of the client certificate (mTLS); null = none
@@ -104,6 +104,7 @@ object Ha {
         cacheFile = File(app.filesDir, "home.json")
         layoutPrefs = app.getSharedPreferences("layout", Context.MODE_PRIVATE)
         layout = layoutPrefs.getString("layout", null)?.let { runCatching { JSONObject(it) }.getOrNull() } // broken = default
+        palette = parsePalette(layoutPrefs.getString("palette", null))
         base = prefs.getString("base", null)
         refresh = prefs.getString("refresh", null)
         prefs.getString("cert", null)?.let { cert = it; http = client() }
@@ -240,6 +241,13 @@ object Ha {
         base = null; refresh = null; access = null; expiresAt = 0; user = ""; notice = why
         if (why == null) useCert(null)
         ents.clear(); pending.clear(); sections = emptyList(); cams = emptyList(); ptz = emptyMap(); reg = null; devArea = null; areas = null
+    }
+
+    /** The light sheet's palette: one list for every light, kept on sign-out. */
+    var palette by mutableStateOf(DEFAULT_PALETTE); private set
+    fun savePalette(p: List<String>) {
+        palette = p
+        layoutPrefs.edit().putString("palette", JSONArray(p).toString()).apply()
     }
 
     /** Stores the Home layout at once; null deletes it (reset, sign-out). */

@@ -202,6 +202,48 @@ enum TapAction: Equatable { case call(String, optimistic: String? = nil), confir
 
 // MARK: - Pure logic (unit-tested)
 
+/// What a palette entry sends to `light.turn_on`.
+enum Swatch: Equatable { case kelvin(Int), hs(Int, Int) }
+
+/// The light sheet's palette (SPEC "Palette"): "cold"/"warm" = the light's coolest/warmest white, "<k>K" = a white, "<h>,<s>" = a color.
+extension Ha {
+    static let colorModes: Set = ["hs", "rgb", "rgbw", "rgbww", "xy"]
+    static let defaultPalette = ["cold", "warm", "0,100", "30,100", "60,100", "120,100", "240,100", "300,100"]
+
+    /// The stored palette; missing or broken = the default, repeats dropped.
+    static func parsePalette(_ s: String?) -> [String] {
+        guard let p = s.flatMap({ try? JSONDecoder().decode([String].self, from: Data($0.utf8)) }) else { return defaultPalette }
+        var seen = Set<String>()
+        return p.filter { seen.insert($0).inserted }
+    }
+
+    /// Entry `p` on light `t`; nil = the light can't show it (not drawn).
+    static func swatch(_ p: String, _ t: Tile) -> Swatch? {
+        let modes = Set(t.modes ?? [])
+        let color = !modes.isDisjoint(with: colorModes)
+        guard color || modes.contains("color_temp") else { return nil }
+        let hs = p.split(separator: ",").compactMap { Int($0) }
+        if hs.count == 2 { return color ? .hs(hs[0], hs[1]) : nil }
+        let lo = t.minK ?? 2000, hi = max(t.maxK ?? max(6500, lo), lo)
+        switch p {
+        case "cold": return .kelvin(hi)
+        case "warm": return .kelvin(lo)
+        default: return Int(p.hasSuffix("K") ? String(p.dropLast()) : p).map { .kelvin(min(max($0, lo), hi)) } // HA turns it into a color without color_temp
+        }
+    }
+
+    /// The light's current color as a palette entry ("+" in the editor); nil when it has none (off, or no color mode).
+    static func paletteEntry(_ t: Tile) -> String? {
+        switch t.str("color_mode") {
+        case "color_temp": return t.kelvin.map { "\($0)K" }
+        case let m? where colorModes.contains(m):
+            guard let hs = t.hs, hs.count == 2 else { return nil }
+            return "\(Int(hs[0].rounded())),\(Int(hs[1].rounded()))"
+        default: return nil
+        }
+    }
+}
+
 extension Ha {
     static let controlDomains: Set = ["light", "switch", "input_boolean", "fan", "cover", "lock", "button", "input_button", "scene",
                                       "script", "siren", "remote", "valve", "climate", "water_heater", "humidifier", "media_player",
@@ -556,6 +598,13 @@ extension Ha {
     func edit(_ change: (inout Layout) -> Void) {
         change(&layout)
         if let d = try? JSONEncoder().encode(layout) { UserDefaults.standard.set(String(decoding: d, as: UTF8.self), forKey: "layout") }
+    }
+
+    /// The light sheet's palette: one list for every light, kept on sign-out.
+    private(set) var palette = Ha.parsePalette(UserDefaults.standard.string(forKey: "palette"))
+    func savePalette(_ p: [String]) {
+        palette = p
+        if let d = try? JSONEncoder().encode(p) { UserDefaults.standard.set(String(decoding: d, as: UTF8.self), forKey: "palette") }
     }
 
     func resetLayout() {

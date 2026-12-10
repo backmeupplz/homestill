@@ -19,6 +19,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -421,6 +424,7 @@ fun Detail(t: Tile) {
                         Ha.call("light", "turn_on", t.id, JSONObject().put("color_temp_kelvin", Math.round(it)))
                     }
                 }
+                if ("color_temp" in modes || modes.any { it in HS_MODES }) Palette(e.a) { Ha.call("light", "turn_on", t.id, it) }
                 if (modes.any { it in HS_MODES }) {
                     val hs = e.a.optJSONArray("hs_color")
                     Text("Color", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
@@ -595,7 +599,47 @@ fun Ctl(label: String, server: Float, range: ClosedFloatingPointRange<Float>, br
 }
 
 /** Warm (low kelvin) on the left, cool on the right. */
-private val Warm = Brush.horizontalGradient(listOf(Color(0xFFFFA24A), Color(0xFFFFF3E0), Color(0xFFCFDFFF)))
+private val WarmColors = listOf(Color(0xFFFFA24A), Color(0xFFFFF3E0), Color(0xFFCFDFFF))
+private val Warm = Brush.horizontalGradient(WarmColors)
+
+/** A palette swatch's color: hue/saturation at full value, or a white placed on the warmth gradient (2000 K … 6500 K). */
+private fun swatch(d: JSONObject): Color = d.optJSONArray("hs_color")?.let { Color.hsv(it.getInt(0).mod(360).toFloat(), it.getInt(1).coerceIn(0, 100) / 100f, 1f) }
+    ?: ((d.getInt("color_temp_kelvin") - 2000) / 4500f).coerceIn(0f, 1f).let { if (it < .5f) lerp(WarmColors[0], WarmColors[1], it * 2) else lerp(WarmColors[1], WarmColors[2], it * 2 - 1) }
+
+private fun swatchName(p: String) = when {
+    p == "cold" -> "Coolest white"
+    p == "warm" -> "Warmest white"
+    p.endsWith("K") -> "White ${p.dropLast(1)} K"
+    else -> p.split(',').let { "Hue ${it[0]}°, saturation ${it.getOrElse(1) { "" }}%" }
+}
+
+/** Preset colors for a light (SPEC "Palette"): tap sends; Edit removes swatches, adds the light's current color, or resets. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Palette(a: JSONObject, send: (JSONObject) -> Unit) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val p = Ha.palette
+    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Palette", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        if (editing) TextButton({ Ha.savePalette(DEFAULT_PALETTE) }) { Text("Reset") }
+        TextButton({ editing = !editing }) { Text(if (editing) "Done" else "Edit") }
+    }
+    FlowRow {
+        for (entry in p) paletteData(entry, a)?.let { data ->
+            val name = swatchName(entry)
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = if (editing) "Remove" else null) {
+                if (editing) Ha.savePalette(p - entry) else send(data)
+            }.semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(swatch(data)).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
+                if (editing) Icon(Ic.Close, null, Modifier.size(20.dp), tint = Color.Black.copy(alpha = 0.6f))
+            }
+        }
+        if (editing) {
+            val cur = paletteEntry(a)
+            IconButton({ cur?.let { Ha.savePalette(p + it) } }, Modifier.size(48.dp), enabled = cur != null && cur !in p) { Icon(Ic.Add, "Add the current color") }
+        }
+    }
+}
 private val Hues = Brush.sweepGradient((0..6).map { Color.hsv(it * 60f, 1f, 1f) })
 
 /** Hue/saturation wheel: angle = hue (clockwise from red at 3 o'clock), distance from the center = saturation. Sends like [Ctl]. */
@@ -864,6 +908,7 @@ object Ic {
     val Camera by lazy { vec("camera", "M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z") }
     val Settings by lazy { vec("settings", "M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z") }
     val Back by lazy { vec("back", "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z") }
+    val Add by lazy { vec("add", "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z") }
     val Close by lazy { vec("close", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z") }
     val Bulb by lazy { vec("bulb", "M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z") }
     val Power by lazy { vec("power", "M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z") }

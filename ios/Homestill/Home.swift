@@ -79,7 +79,7 @@ struct TileGrid: View {
         .sheet(item: $detail) { d in
             // the color wheel, the long media/climate sheets and the alarm's number pad need the full height
             let t = ha.tile(d.id)
-            let color = !Set(t?.modes ?? []).isDisjoint(with: ["hs", "rgb", "rgbw", "rgbww", "xy"])
+            let color = !Set(t?.modes ?? []).isDisjoint(with: Ha.colorModes)
             let tall = color || ["climate", "media_player", "alarm_control_panel"].contains(t?.domain ?? "")
             let sheet = DetailSheet(id: d.id, name: d.name).presentationDetents(tall ? [.large] : [.medium])
             // iPad: a form sheet cuts off the color wheel and the alarm's number pad (iPhone ignores the sizing)
@@ -642,7 +642,15 @@ struct DetailSheet: View {
                 ha.service(id, "light", "turn_on", ["color_temp_kelvin": Int($0)])
             }
         }
-        if !modes.isDisjoint(with: ["hs", "rgb", "rgbw", "rgbww", "xy"]) {
+        if modes.contains("color_temp") || !modes.isDisjoint(with: Ha.colorModes) {
+            Palette(t: t) { w in
+                switch w {
+                case .kelvin(let k): ha.service(id, "light", "turn_on", ["color_temp_kelvin": k])
+                case .hs(let h, let s): ha.service(id, "light", "turn_on", ["hs_color": [h, s]])
+                }
+            }
+        }
+        if !modes.isDisjoint(with: Ha.colorModes) {
             let hs = t.hs ?? []
             Wheel(hue: hs.first ?? 0, sat: hs.count > 1 ? hs[1] : 0) { h, s in
                 ha.service(id, "light", "turn_on", ["hs_color": [Int(h.rounded()), Int(s.rounded())]])
@@ -664,6 +672,67 @@ struct DetailSheet: View {
                 ha.service(id, "cover", "set_cover_position", ["position": Int($0)])
             }
         }
+    }
+}
+
+/// Preset colors for a light (SPEC "Palette"): tap sends; Edit removes swatches, adds the light's current color, or resets.
+struct Palette: View {
+    let t: Tile
+    let send: (Swatch) -> Void
+    @State private var editing = false
+    static let warm = [Color(red: 1, green: 0.64, blue: 0.29), Color(red: 1, green: 0.95, blue: 0.88), Color(red: 0.81, green: 0.87, blue: 1)]
+
+    /// Hue/saturation at full brightness, or a white placed on the warmth bar's gradient (2000 K … 6500 K).
+    static func color(_ w: Swatch) -> Color {
+        switch w {
+        case .hs(let h, let s): return Color(hue: Double((h % 360 + 360) % 360) / 360, saturation: Double(min(max(s, 0), 100)) / 100, brightness: 1)
+        case .kelvin(let k):
+            let x = min(max(Double(k - 2000) / 4500, 0), 1)
+            return x < 0.5 ? warm[0].mix(with: warm[1], by: x * 2) : warm[1].mix(with: warm[2], by: x * 2 - 1)
+        }
+    }
+
+    static func name(_ p: String) -> String {
+        if p == "cold" { return "Coolest white" }
+        if p == "warm" { return "Warmest white" }
+        if p.hasSuffix("K") { return "White \(p.dropLast()) K" }
+        let hs = p.split(separator: ",")
+        return "Hue \(hs.first ?? "")°, saturation \(hs.count > 1 ? hs[1] : "")%"
+    }
+
+    var body: some View {
+        let p = ha.palette
+        VStack(alignment: .leading) {
+            HStack {
+                Text("Palette")
+                Spacer()
+                if editing { Button("Reset") { ha.savePalette(Ha.defaultPalette) } }
+                Button(editing ? "Done" : "Edit") { editing.toggle() }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], spacing: 4) {
+                ForEach(p, id: \.self) { entry in
+                    if let w = Ha.swatch(entry, t) {
+                        Button {
+                            if editing { ha.savePalette(p.filter { $0 != entry }) } else { send(w) }
+                        } label: {
+                            Circle().fill(Self.color(w)).overlay(Circle().stroke(.separator)).frame(width: 36, height: 36)
+                                .overlay { if editing { Image(systemName: "xmark").font(.footnote.bold()).foregroundStyle(.black.opacity(0.6)) } }
+                                .frame(width: 44, height: 44).contentShape(Circle())
+                        }
+                        .accessibilityLabel(Self.name(entry)).accessibilityHint(editing ? "Removes it from the palette" : "")
+                    }
+                }
+                if editing {
+                    let cur = Ha.paletteEntry(t)
+                    Button { if let cur { ha.savePalette(p + [cur]) } } label: {
+                        Image(systemName: "plus").frame(width: 44, height: 44)
+                    }
+                    .disabled(cur == nil || p.contains(cur!)).accessibilityLabel("Add the current color")
+                }
+            }
+        }
+        .buttonStyle(.borderless) // a Form row fires every plain button in it at once
+        .accessibilityIdentifier("palette")
     }
 }
 
