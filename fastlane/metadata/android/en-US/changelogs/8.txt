@@ -1,0 +1,1 @@
+Homestill 1.0.7 adds a palette to the light controls: one tap for the coolest white, red and other favorite colors. Tap Edit to remove colors, save the light's current color, or reset the palette.
