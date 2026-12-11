@@ -1,4 +1,4 @@
-FROM ghcr.io/home-assistant/home-assistant:2026.12.0@sha256:c9919da0a62f34530d1c640e15c4ec145e86360e22c30d6c55fb59304824f6b6
+FROM ghcr.io/home-assistant/home-assistant:2026.12.2@sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d
 # Patch the base between Home Assistant releases: Alpine fixes, and a pip whose vendored urllib3/msgpack are fixed.
 # The layer is cached per base digest: a Renovate bump re-runs it, otherwise deploy with no_cache for newer fixes.
 RUN apk upgrade --no-cache && pip install --no-cache-dir --root-user-action=ignore "pip>=26.3"
