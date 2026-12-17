@@ -56,6 +56,7 @@ section p{color:var(--dim)}
 .shots{display:flex;justify-content:center;gap:48px;padding:56px 0 72px;border-top:1px solid var(--line)}
 .shots img{display:block;width:300px;max-width:100%;height:auto;border-radius:40px;border:1px solid var(--line);box-shadow:var(--shadow);background:var(--card)}
 footer{padding:32px 0 56px;border-top:1px solid var(--line);color:var(--dim);font-size:16px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px}
+.sister{flex-basis:100%}
 @media (max-width:760px){section{grid-template-columns:1fr}.hero{padding:36px 0 48px}}
 @media (max-width:640px){.wrap{padding:0 16px}.shots{flex-direction:column;align-items:center;gap:32px}.shots img{width:min(320px,100%);border-radius:36px}}
 </style>
@@ -97,6 +98,7 @@ footer{padding:32px 0 56px;border-top:1px solid var(--line);color:var(--dim);fon
 <footer>
   <p>Homestill is an independent, free, open-source app made by Nikita Kolmogorov under the MIT license, and it is not affiliated with Home Assistant.</p>
   <a href="https://github.com/backmeupplz/homestill/issues">Support</a> · <a href="/privacy/">Privacy policy</a> · <a href="/llms.txt">llms.txt</a>
+  <p class="sister">Also from Borodutch Labs: <a href="https://getplaintext.org/" style="text-decoration:underline" onclick="window.lumen&amp;&amp;lumen('sister','plaintext')">Plaintext</a> is our open-source, post-quantum password manager where the server only stores ciphertext, free to self-host or $3.49 a year on Plaintext Cloud.</p>
 </footer>
 </div>
 </body>
