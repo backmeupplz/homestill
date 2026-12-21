@@ -60,6 +60,7 @@ nothing is written to Home Assistant. The layout can be exported to a file and i
   - iOS: a `.p12`/`.pfx` file (file picker, then its password); the file and password are stored in the Keychain. AVPlayer
     never presents a client certificate, so with one, camera cards show snapshots instead of HLS.
   - Kept when a session ends (`invalid_grant`), removed on sign-out.
+- A small "Send feedback" link under the Sign in button (see Feedback), for people stuck signing in.
 - `CLIENT_ID = "https://git.borodutch.com/backmeupplz/homestill"` on both platforms; `redirect_uri` = the same string
   (same origin as the client id, so Home Assistant never fetches it). It names the app in the user's HA token list.
 - Flow (JSON bodies):
@@ -145,7 +146,7 @@ nothing is written to Home Assistant. The layout can be exported to a file and i
 
 ## Home screen
 
-- Top bar: title "Home", a magnifier ("Search", below), a pencil ("Edit home") → the editor (below), a gear → Settings. A slim banner under it when not connected: "Connecting…" or
+- Top bar: title "Home", a magnifier ("Search", below), a pencil ("Edit home") → the editor (below), Feedback (below; at the leading end on iOS), a gear → Settings. A slim banner under it when not connected: "Connecting…" or
   "Can't reach Home Assistant" (tap retries now). While not connected tiles are dimmed and taps do nothing.
 - Column count on iOS: `columns(width, min, floor)` (pure, unit-tested) = max(floor, ⌊(width + 12) / (min + 12)⌋), width
   being the content width inside the 16 pt margins (12 pt gaps). Tiles use min 170, floor 2: 288, 343, 408 → 2;
@@ -338,7 +339,7 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
 ## Favorites
 
 - Bottom tab "Favorites", between Home and Cameras, always shown (it is where people look for favorites). Its top bar:
-  title "Favorites", a pencil ("Edit favorites", only when there is a favorite), a gear → Settings.
+  title "Favorites", a pencil ("Edit favorites", only when there is a favorite), Feedback (see Feedback), a gear → Settings.
 - Starring happens in "Edit home" (the star on a tile row), for every kind of tile, readings included. Cameras can't be
   favorites (the Cameras tab is already their list). Nothing starred yet: "No favorites yet" and under it "Tap the star
   next to a device in Edit home."
@@ -391,7 +392,7 @@ Layout follows the window, not the device: a split screen, a freeform window, a 
 rotation each get the layout for the size they have, with no orientation lock anywhere (the full-screen camera's
 landscape turn is phone-only, above).
 - A window 600 dp or wider (tablets, an unfolded foldable, a phone on its side) shows a navigation rail at the start
-  with the same tabs, centered vertically, instead of the bottom bar.
+  with the same tabs, centered vertically, instead of the bottom bar, and "Feedback" at its foot (instead of the top bar's).
 - Home and Favorites tiles: `GridCells.Adaptive` with a 140 dp minimum (2 columns on a phone held upright at the default
   display size, 320 dp included), 170 dp on 600 dp and wider windows (bigger tiles on wall-mounted tablets). Tiles use the full width.
 - Cameras: `GridCells.Adaptive(300 dp)` (one column on a phone and a 7" tablet held upright, 2 on most phones on their side; 2 on a 10" one held upright, 3 on its side).
@@ -403,9 +404,29 @@ landscape turn is phone-only, above).
 
 ## Settings
 
-- Server URL, signed-in user name (`auth/current_user`), app version, "Privacy policy" (opens
+- Server URL, signed-in user name (`auth/current_user`), app version, "Send feedback…" (see Feedback), "Privacy policy" (opens
   https://homestill.app/privacy/ in the browser; Google Play wants the policy linked inside the app), "Sign out".
   Nothing else.
+
+## Feedback
+
+- One tap from every main screen: a speech-bubble button ("Send feedback") in the top bar of Home, Favorites and Cameras
+  (iOS: at its leading end; Android: before the gear, or "Feedback" at the rail's foot on windows 600 dp and wider). Also a
+  "Send feedback" link under Sign in and a "Send feedback…" row in Settings (iOS closes the sheet first, so the toast shows once).
+- It opens the mail app (`mailto:`, all but RFC 3986 unreserved characters percent-encoded, CRLF line breaks; Android
+  `ACTION_SENDTO` with the subject and body as extras too) to `support@borodutch.com`, subject
+  `Homestill feedback (<iPhone|iPad|Android> <version>)`, and a body of two empty lines, `--` and the details, empty ones
+  left out:
+  ```
+  App: Homestill iPhone 1.0.8 (9)
+  System: iOS 26.1
+  Device: iPhone17,1
+  Language: en-US
+  ```
+  `Device` is the hardware model (iOS `utsname.machine`; Android `MANUFACTURER MODEL`), never the device's name. Nothing
+  else: never the server, the user, a token or anything from the home. `feedback(...)` (pure, unit-tested) builds it.
+- No mail app (nothing handles `ACTION_SENDTO`, or iOS fails to open the link): the address, subject and details go on the
+  clipboard and a long toast (iOS 5 s, Android `LENGTH_LONG`) says "No mail app opened, so the address and details are copied: paste them into an email."
 
 ## Tests and checks
 
@@ -415,7 +436,7 @@ landscape turn is phone-only, above).
   media player, alarm never acting), the pan/tilt camera rule (own `onvif`; hidden `onvif` in the area of the only
   shown camera; two shown cameras in that area → none), token-needs-refresh decision, `arrange` and the layout
   edits, hide/show all, import/export, `search`, `favorites` and their edits (the test vectors under "Customizing Home"),
-  the light palette (its vectors above). Android JUnit
+  the light palette (its vectors above), the feedback email. Android JUnit
   (`testDebugUnitTest`), iOS XCTest target `HomestillTests`.
 - Control testing happens only against the throwaway demo server (`tools/demo-ha.sh`: Docker Home Assistant with the
   `demo` integration on :8124, user `demo` / `demo-pass`; emulator uses `http://10.0.2.2:8124`). Its rooms hold one of

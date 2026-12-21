@@ -213,4 +213,15 @@ class ModelTest {
         assertEquals(listOf("cold", "0,100"), parsePalette("""["cold","0,100","cold"]"""))
         assertNull(paletteEntry(JSONObject("""{"color_mode":"hs","hs_color":[null,50]}""")))
     }
+
+    @Test fun feedbackMail() {
+        val f = feedback("Android", "1.0.8", "9", "Android 16", "Google Pixel 9", "en-US")
+        assertEquals("Homestill feedback (Android 1.0.8)", f.subject)
+        assertEquals("\n\n--\nApp: Homestill Android 1.0.8 (9)\nSystem: Android 16\nDevice: Google Pixel 9\nLanguage: en-US\n", f.body)
+        assertEquals("mailto:support@borodutch.com?subject=Homestill%20feedback%20%28Android%201.0.8%29&body=%0D%0A%0D%0A--%0D%0AApp%3A%20Homestill%20Android%201.0.8%20%289%29%0D%0ASystem%3A%20Android%2016%0D%0ADevice%3A%20Google%20Pixel%209%0D%0ALanguage%3A%20en-US%0D%0A", f.url)
+        assertEquals("To: support@borodutch.com\nSubject: Homestill feedback (Android 1.0.8)\n\nApp: Homestill Android 1.0.8 (9)\nSystem: Android 16\nDevice: Google Pixel 9\nLanguage: en-US\n", f.text)
+        // non-ASCII is UTF-8 percent-encoded; an empty field is left out
+        assertEquals("\n\n--\nApp: Homestill Android 1.0.8 (9)\nSystem: Android 16\nLanguage: de-DE\n", feedback("Android", "1.0.8", "9", "Android 16", "", "de-DE").body)
+        assertTrue(feedback("Android", "1.0.8", "9", "Android 16", "Ünï", "").url.contains("%C3%9Cn%C3%AF"))
+    }
 }

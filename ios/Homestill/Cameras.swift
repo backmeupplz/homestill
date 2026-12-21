@@ -31,6 +31,7 @@ struct CamerasView: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) { Banner() }
             .navigationTitle("Cameras")
+            .toolbar { FeedbackButton() }
             .fullScreenCover(item: $full) { FullCamera(id: $0.id) }
         }
     }

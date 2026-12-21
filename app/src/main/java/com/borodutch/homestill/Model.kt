@@ -401,3 +401,19 @@ fun paletteEntry(a: JSONObject): String? = when (a.str("color_mode")) {
     in HS_MODES -> a.optJSONArray("hs_color")?.takeIf { it.length() == 2 && !it.isNull(0) && !it.isNull(1) }?.let { "${Math.round(it.optDouble(0))},${Math.round(it.optDouble(1))}" }
     else -> null
 }
+
+/** *Send feedback…* (SPEC "Feedback"): the email, ready to open or copy. [text] is for when no mail app opens. */
+data class Mail(val subject: String, val body: String, val url: String, val text: String)
+
+const val SUPPORT = "support@borodutch.com"
+
+/** The app, the system, the device model and the language; never the server, the user or anything from the home. Empty fields are left out. */
+fun feedback(platform: String, version: String, build: String, os: String, device: String, language: String): Mail {
+    val subject = "Homestill feedback ($platform $version)"
+    val details = listOf("App" to "Homestill $platform $version ($build)", "System" to os, "Device" to device, "Language" to language)
+        .filter { it.second.isNotBlank() }.joinToString("") { "${it.first}: ${it.second}\n" }
+    val body = "\n\n--\n$details"
+    // percent-encodes all but RFC 3986's unreserved characters, as mailto: needs (URLEncoder writes spaces as +)
+    fun enc(s: String) = s.toByteArray().joinToString("") { b -> b.toInt().toChar().takeIf { it.isLetterOrDigit() && it.code < 128 || it in "-._~" }?.toString() ?: "%%%02X".format(b) }
+    return Mail(subject, body, "mailto:$SUPPORT?subject=${enc(subject)}&body=${enc(body.replace("\n", "\r\n"))}", "To: $SUPPORT\nSubject: $subject\n\n$details")
+}

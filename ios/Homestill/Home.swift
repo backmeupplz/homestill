@@ -18,8 +18,11 @@ struct HomeView: View {
                 .safeAreaInset(edge: .top, spacing: 0) { Banner() }
                 .navigationTitle("Home")
                 .toolbar {
-                    Button("Edit home", systemImage: "pencil") { editing = true }
-                    Button("Settings", systemImage: "gearshape") { settings = true }
+                    FeedbackButton()
+                    ToolbarItemGroup {
+                        Button("Edit home", systemImage: "pencil") { editing = true }
+                        Button("Settings", systemImage: "gearshape") { settings = true }
+                    }
                 }
                 .sheet(isPresented: $settings) { SettingsView() }
                 .fullScreenCover(isPresented: $editing) { EditHome() }
@@ -44,8 +47,11 @@ struct FavoritesView: View {
                 .safeAreaInset(edge: .top, spacing: 0) { Banner() }
                 .navigationTitle("Favorites")
                 .toolbar {
-                    if !favs.isEmpty { Button("Edit favorites", systemImage: "pencil") { editing = true } }
-                    Button("Settings", systemImage: "gearshape") { settings = true }
+                    FeedbackButton()
+                    ToolbarItemGroup {
+                        if !favs.isEmpty { Button("Edit favorites", systemImage: "pencil") { editing = true } }
+                        Button("Settings", systemImage: "gearshape") { settings = true }
+                    }
                 }
                 .sheet(isPresented: $settings) { SettingsView() }
                 .fullScreenCover(isPresented: $editing) { EditFavorites() }

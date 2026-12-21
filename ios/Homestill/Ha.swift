@@ -540,6 +540,7 @@ extension Ha {
     private(set) var certName: String?
     var needsCode = false
     var toast: String?
+    @ObservationIgnored private var toastShown = 0 // each show restarts the timer, the same message again included
     var unlockAsk: Tile?
     var flashing: String?
 
@@ -808,9 +809,11 @@ extension Ha {
         Task { try? await Task.sleep(for: .milliseconds(350)); if flashing == id { flashing = nil } }
     }
 
-    func show(_ message: String) {
+    func show(_ message: String, seconds: Double = 3) {
         toast = message
-        Task { try? await Task.sleep(for: .seconds(3)); if toast == message { toast = nil } }
+        toastShown += 1
+        let n = toastShown
+        Task { try? await Task.sleep(for: .seconds(seconds)); if toastShown == n { toast = nil } }
     }
 
     // MARK: Auth

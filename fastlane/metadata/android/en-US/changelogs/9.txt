@@ -1,0 +1,1 @@
+Homestill 1.0.8 adds a Feedback button: one tap opens an email to us with the app version and your system already filled in. It's in the top bar (at the foot of the side bar on tablets), on the sign-in screen and in Settings.

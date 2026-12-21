@@ -115,6 +115,7 @@ fun Root() {
     var focusSearch by remember { mutableStateOf(false) } // set by the magnifier: the field takes focus once
     var full by rememberSaveable { mutableStateOf<String?>(null) }
     val wide = wide()
+    val ctx = LocalContext.current
     val tabs = listOfNotNull(Triple("home", Ic.Home, "Home"), Triple("favorites", Ic.Star, "Favorites"), Triple("cameras", Ic.Camera, "Cameras").takeIf { Ha.cams.isNotEmpty() })
     val shown = if (tab == "cameras" && Ha.cams.isEmpty()) "home" else tab
     val favs = favorites(Ha.sections, Ha.layout)
@@ -131,6 +132,8 @@ fun Root() {
                 Spacer(Modifier.weight(1f))
                 for ((k, i, l) in tabs) NavigationRailItem(shown == k, { tab = k }, { Icon(i, null) }, label = { Text(l) })
                 Spacer(Modifier.weight(1f))
+                // wide windows: Feedback at the rail's foot instead of the top bar
+                NavigationRailItem(false, { sendFeedback(ctx) }, { Icon(Ic.Feedback, null) }, Modifier.padding(bottom = 12.dp), label = { Text("Feedback") })
             }
             Scaffold(
                 // the rail already pads the start side
@@ -148,6 +151,7 @@ fun Root() {
                                 IconButton({ editing = true }) { Icon(Ic.Edit, "Edit home") }
                             }
                             if (shown == "favorites" && favs.isNotEmpty()) IconButton({ editing = true }) { Icon(Ic.Edit, "Edit favorites") }
+                            if (!wide) IconButton({ sendFeedback(ctx) }) { Icon(Ic.Feedback, "Send feedback") }
                             IconButton({ settings = true }) { Icon(Ic.Settings, "Settings") }
                         })
                         Banner()
@@ -260,6 +264,24 @@ fun SignIn() {
         Button(::go, Modifier.fillMaxWidth().height(52.dp), enabled = !busy) {
             if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = LocalContentColor.current) else Text("Sign in")
         }
+        val ctx = LocalContext.current
+        TextButton({ sendFeedback(ctx) }, Modifier.padding(top = 12.dp)) { Text("Send feedback", style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+/** *Send feedback…* (SPEC "Feedback"): the mail app with the email filled in. With none, the address and details go on the
+ *  clipboard instead (nothing in them is private) and a toast says so. */
+fun sendFeedback(ctx: Context) {
+    val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+    // the model, never the name the person gave the device
+    val mail = feedback("Android", info.versionName.orEmpty(), info.longVersionCode.toString(), "Android ${Build.VERSION.RELEASE}",
+        "${Build.MANUFACTURER} ${Build.MODEL}", java.util.Locale.getDefault().toLanguageTag())
+    val send = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse(mail.url)).putExtra(Intent.EXTRA_SUBJECT, mail.subject).putExtra(Intent.EXTRA_TEXT, mail.body)
+    try {
+        ctx.startActivity(send)
+    } catch (_: RuntimeException) { // no mail app, or a broken one (SecurityException)
+        ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Homestill feedback", mail.text))
+        Toast.makeText(ctx, "No mail app opened, so the address and details are copied: paste them into an email.", Toast.LENGTH_LONG).show()
     }
 }
 
@@ -686,6 +708,7 @@ fun Settings(onBack: () -> Unit) {
             for ((k, v) in listOf("Server" to Ha.base.orEmpty(), "Signed in as" to Ha.user, "Version" to version.orEmpty()))
                 ListItem(headlineContent = { Text(v) }, overlineContent = { Text(k) })
             val uri = LocalUriHandler.current
+            TextButton({ sendFeedback(ctx) }, Modifier.padding(horizontal = 8.dp)) { Text("Send feedback…") }
             TextButton({ uri.openUri("https://homestill.app/privacy/") }, Modifier.padding(horizontal = 8.dp)) { Text("Privacy policy") }
             TextButton({ Ha.signOut() }, Modifier.padding(horizontal = 8.dp), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Sign out") }
         }
@@ -907,6 +930,7 @@ object Ic {
     val Home by lazy { vec("home", "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z") }
     val Camera by lazy { vec("camera", "M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z") }
     val Settings by lazy { vec("settings", "M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z") }
+    val Feedback by lazy { vec("feedback", "M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 12h-2v-2h2v2zm0-4h-2V6h2v4z") }
     val Back by lazy { vec("back", "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z") }
     val Add by lazy { vec("add", "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z") }
     val Close by lazy { vec("close", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z") }

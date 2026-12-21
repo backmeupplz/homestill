@@ -466,4 +466,17 @@ import XCTest
         XCTAssertEqual(Ha.parsePalette(#"["cold","0,100"]"#), ["cold", "0,100"])
         XCTAssertEqual(Ha.parsePalette(#"["cold","0,100","cold"]"#), ["cold", "0,100"])
     }
+
+    func testFeedbackMail() {
+        let f = Feedback.mail(platform: "iPhone", version: "1.0.8", build: "9", os: "iOS 26.1", device: "iPhone17,1", language: "en-US")
+        XCTAssertEqual(f.subject, "Homestill feedback (iPhone 1.0.8)")
+        XCTAssertEqual(f.body, "\n\n--\nApp: Homestill iPhone 1.0.8 (9)\nSystem: iOS 26.1\nDevice: iPhone17,1\nLanguage: en-US\n")
+        XCTAssertEqual(f.url, "mailto:support@borodutch.com?subject=Homestill%20feedback%20%28iPhone%201.0.8%29&body=%0D%0A%0D%0A--%0D%0AApp%3A%20Homestill%20iPhone%201.0.8%20%289%29%0D%0ASystem%3A%20iOS%2026.1%0D%0ADevice%3A%20iPhone17%2C1%0D%0ALanguage%3A%20en-US%0D%0A")
+        XCTAssertEqual(f.text, "To: support@borodutch.com\nSubject: Homestill feedback (iPhone 1.0.8)\n\nApp: Homestill iPhone 1.0.8 (9)\nSystem: iOS 26.1\nDevice: iPhone17,1\nLanguage: en-US\n")
+        // an empty field is left out
+        XCTAssertEqual(Feedback.mail(platform: "iPad", version: "1.0.8", build: "9", os: "iPadOS 26.1", device: "", language: "de-DE").body,
+                       "\n\n--\nApp: Homestill iPad 1.0.8 (9)\nSystem: iPadOS 26.1\nLanguage: de-DE\n")
+        // non-ASCII is UTF-8 percent-encoded
+        XCTAssertTrue(Feedback.mail(platform: "iPhone", version: "1.0.8", build: "9", os: "iOS 26.1", device: "Ünï", language: "").url.contains("%C3%9Cn%C3%AF"))
+    }
 }

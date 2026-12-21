@@ -274,4 +274,34 @@ final class DemoUITests: XCTestCase {
         for _ in 0..<8 where !(lock.exists && lock.isHittable) { app.swipeUp(velocity: .fast) }
         XCTAssertTrue(lock.isHittable, "Home scrolls to Other")
     }
+
+    /// SPEC "Feedback": the link under Sign in, the top bar button and the Settings row. The simulator has no Mail, so each
+    /// tap ends in the copy toast. `TEST_RUNNER_SHOTS=<dir>` saves a screenshot of each.
+    func testFeedback() {
+        let app = XCUIApplication()
+        let toast = app.staticTexts["No mail app opened, so the address and details are copied: paste them into an email."]
+        func shot(_ name: String) {
+            guard let dir = ProcessInfo.processInfo.environment["SHOTS"] else { return }
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+        }
+        app.launchArguments = ["-signout", "1"]
+        app.launch()
+        app.buttons["Send feedback"].tap()
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        shot("signin")
+        app.terminate()
+
+        app.launchArguments = ["-signout", "1", "-server", "http://127.0.0.1:8124", "-user", "demo", "-pass", "demo-pass"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["light.ceiling_lights"].waitForExistence(timeout: 20))
+        shot("home")
+        app.navigationBars.buttons["Send feedback"].tap()
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        shot("home-toast")
+        sleep(6)
+        app.navigationBars.buttons["Settings"].tap()
+        app.buttons["Send feedback…"].tap()
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        shot("settings")
+    }
 }

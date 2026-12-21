@@ -105,6 +105,7 @@ struct SignIn: View {
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
                 }
                 .buttonStyle(.borderedProminent).disabled(busy)
+                Button("Send feedback") { Feedback.send() }.font(.footnote).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 24).frame(maxWidth: 480)
         }
@@ -145,12 +146,62 @@ struct SettingsView: View {
                 LabeledContent("Server", value: ha.base ?? "")
                 LabeledContent("User", value: ha.userName ?? "…")
                 LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                Button("Send feedback…") { dismiss(); Feedback.send() } // Root's toast then shows once, iPad's form sheet included
                 Link("Privacy policy", destination: URL(string: "https://homestill.app/privacy/")!)
                 Button("Sign out", role: .destructive) { dismiss(); ha.signOut() }
             }
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
+    }
+}
+
+/// *Send feedback…* (SPEC "Feedback"): the mail app with the email filled in. Where nothing opens `mailto:` (no Mail app,
+/// as in the simulator), the address and details go on the clipboard instead and a toast says so.
+@MainActor enum Feedback {
+    struct Mail: Equatable { var subject, body, url, text: String }
+    nonisolated static let support = "support@borodutch.com"
+
+    /// The app, the system, the device model and the language; never the server, the user or anything from the home. Empty fields are left out.
+    nonisolated static func mail(platform: String, version: String, build: String, os: String, device: String, language: String) -> Mail {
+        let subject = "Homestill feedback (\(platform) \(version))"
+        let details = [("App", "Homestill \(platform) \(version) (\(build))"), ("System", os), ("Device", device), ("Language", language)]
+            .filter { !$0.1.isEmpty }.map { "\($0.0): \($0.1)\n" }.joined()
+        let body = "\n\n--\n\(details)"
+        // all but RFC 3986's unreserved characters, as mailto: needs
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "" }
+        return Mail(subject: subject, body: body, url: "mailto:\(support)?subject=\(enc(subject))&body=\(enc(body.replacingOccurrences(of: "\n", with: "\r\n")))",
+                    text: "To: \(support)\nSubject: \(subject)\n\n\(details)")
+    }
+
+    static func send() {
+        let info = Bundle.main.infoDictionary
+        let d = UIDevice.current
+        let m = mail(platform: d.userInterfaceIdiom == .pad ? "iPad" : "iPhone", version: info?["CFBundleShortVersionString"] as? String ?? "",
+                     build: info?["CFBundleVersion"] as? String ?? "", os: "\(d.systemName) \(d.systemVersion)", device: hardware,
+                     language: Locale.preferredLanguages.first ?? "")
+        guard let url = URL(string: m.url) else { return }
+        UIApplication.shared.open(url) { ok in
+            if ok { return }
+            UIPasteboard.general.string = m.text
+            ha.show("No mail app opened, so the address and details are copied: paste them into an email.", seconds: 5)
+        }
+    }
+
+    /// The model (`iPhone17,1`), never the name the person gave the device.
+    private static var hardware: String {
+        if let sim = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] { return sim }
+        var u = utsname()
+        uname(&u)
+        return withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }
+}
+
+/// The *Feedback* button at the leading end of each tab's top bar.
+struct FeedbackButton: ToolbarContent {
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) { Button("Send feedback", systemImage: "bubble.left") { Feedback.send() } }
     }
 }
 
