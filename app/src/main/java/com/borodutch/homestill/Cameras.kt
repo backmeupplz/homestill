@@ -58,7 +58,7 @@ fun CamerasScreen(onOpen: (String) -> Unit) {
     // the lazy grid disposes cards that leave the screen, which stops their players; one column on a phone held upright
     LazyVerticalGrid(GridCells.Adaptive(300.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        items(Ha.cams, key = { it.id }) { t ->
+        items(orderCameras(Ha.cams, Ha.layout), key = { it.id }) { t ->
             Column {
                 CameraView(t.id, Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(RoundedCornerShape(16.dp)).clickable { onOpen(t.id) })
                 Text(t.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 4.dp, top = 6.dp))

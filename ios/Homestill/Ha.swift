@@ -104,6 +104,8 @@ struct Layout: Codable, Equatable {
     var hidden: [String] = []
     /// The Favorites tab, in order (SPEC "Favorites").
     var favorites: [String] = []
+    /// The Cameras tab's order (SPEC "Cameras screen").
+    var cameras: [String] = []
 
     /// Moves tile `id` to position `i` of room `r` (its own room or another). The room it left needs no change.
     mutating func moveTile(_ id: String, to r: String, at i: Int, _ sections: [Section]) {
@@ -130,8 +132,15 @@ struct Layout: Codable, Equatable {
         favorites = ids + favorites.filter { !current.contains($0) }
     }
 
-    /// "Reset Home layout": the default Home; the favorites stay.
-    var reset: Layout { Layout(favorites: favorites) }
+    /// Moves camera `id` to position `i`: every current camera in the new order, then the stored ids that aren't current.
+    mutating func moveCamera(_ id: String, to i: Int, _ cams: [Tile]) {
+        var ids = Ha.ordered(cams, self).map(\.id).filter { $0 != id }
+        ids.insert(id, at: min(max(i, 0), ids.count))
+        cameras = ids + cameras.filter { c in !cams.contains { $0.id == c } }
+    }
+
+    /// "Reset Home layout": the default Home; the favorites and the camera order stay.
+    var reset: Layout { Layout(favorites: favorites, cameras: cameras) }
 
     /// "Hide all devices": the stored `hidden`, then every current tile id not in it, in default order. Rooms are untouched.
     mutating func hideAll(_ sections: [Section]) {
@@ -139,10 +148,10 @@ struct Layout: Codable, Equatable {
         hidden = (hidden + sections.flatMap { $0.tiles.map(\.id) }).filter { seen.insert($0).inserted }
     }
 
-    /// "Show all devices": no hidden tiles or rooms; order, moves and favorites stay.
+    /// "Show all devices": no hidden tiles or rooms; order, moves, favorites and cameras stay.
     mutating func showAll() { hidden = []; hiddenRooms = [] }
 
-    /// "Export layout": the JSON with all six fields (the encoder always writes them), so either app imports it.
+    /// "Export layout": the JSON with all seven fields (the encoder always writes them), so either app imports it.
     var exported: Data { (try? JSONEncoder().encode(self)) ?? Data("{}".utf8) }
 
     /// "Import layout": nil unless a JSON object whose known fields have their types (unknown keys are ignored).
@@ -166,6 +175,7 @@ extension Layout {
         moved = try c.decodeIfPresent([String: String].self, forKey: .moved) ?? [:]
         hidden = try c.decodeIfPresent([String].self, forKey: .hidden) ?? []
         favorites = try c.decodeIfPresent([String].self, forKey: .favorites) ?? []
+        cameras = try c.decodeIfPresent([String].self, forKey: .cameras) ?? []
     }
 }
 
@@ -334,6 +344,13 @@ extension Ha {
         let all = Dictionary(sections.flatMap(\.tiles).map { ($0.id, $0) }) { a, _ in a }
         var seen = Set<String>()
         return l.favorites.filter { seen.insert($0).inserted }.compactMap { id in all[id].map { var t = $0; t.name = t.full; return t } }
+    }
+
+    /// SPEC "Cameras screen": the cameras (by name) in the user's order: the ids in `cameras` first, then the rest.
+    nonisolated static func ordered(_ cams: [Tile], _ l: Layout) -> [Tile] {
+        var seen = Set<String>()
+        let first = l.cameras.filter { seen.insert($0).inserted }.compactMap { id in cams.first { $0.id == id } }
+        return first + cams.filter { !seen.contains($0.id) }
     }
 
     /// SPEC "Home screen" / "Cameras screen": as many columns at least `min` points wide as fit in `width` with 12 pt gaps,
@@ -606,6 +623,11 @@ extension Ha {
     func savePalette(_ p: [String]) {
         palette = p
         if let d = try? JSONEncoder().encode(p) { UserDefaults.standard.set(String(decoding: d, as: UTF8.self), forKey: "palette") }
+    }
+
+    /// The tab the app opens on: home, favorites or cameras.
+    var startTab = UserDefaults.standard.string(forKey: "startTab") ?? "home" {
+        didSet { UserDefaults.standard.set(startTab, forKey: "startTab") }
     }
 
     func resetLayout() {
@@ -914,7 +936,7 @@ extension Ha {
         conn = .connecting; needsCode = false; signInMessage = ended ? HaError.signedOut.errorDescription : nil
         Self.saveKeychain(nil)
         try? FileManager.default.removeItem(at: Self.snapshotURL)
-        if !ended { resetLayout(); _ = useCert(nil) } // a session that ended keeps the layout and the certificate
+        if !ended { resetLayout(); startTab = "home"; _ = useCert(nil) } // a session that ended keeps the layout, the start tab and the certificate
     }
 
     /// Imports a .p12 / .pfx as the client certificate (nil removes it); returns an error to show.

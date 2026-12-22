@@ -1,0 +1,1 @@
+Homestill 1.0.9 lets you choose the tab the app opens on: Home, Favorites or Cameras (Settings, Start tab). You can also put your cameras in your own order: tap the pencil on the Cameras tab.

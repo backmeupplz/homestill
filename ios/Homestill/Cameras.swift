@@ -4,13 +4,14 @@ import SwiftUI
 struct CamerasView: View {
     @State private var full = Hooks.string("camera").map { DetailID(id: $0) }
     @State private var width: CGFloat = 0 // inside the 16 pt padding
+    @State private var editing = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: Ha.columns(width, min: 320, floor: 1)),
                           alignment: .leading, spacing: 18) {
-                    ForEach(ha.cameras) { cam in
+                    ForEach(Ha.ordered(ha.cameras, ha.layout)) { cam in
                         VStack(alignment: .leading, spacing: 6) {
                             Group {
                                 // full screen plays this camera already: don't run a second stream underneath
@@ -31,7 +32,11 @@ struct CamerasView: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) { Banner() }
             .navigationTitle("Cameras")
-            .toolbar { FeedbackButton() }
+            .toolbar {
+                FeedbackButton()
+                ToolbarItem { if ha.cameras.count > 1 { Button("Edit cameras", systemImage: "pencil") { editing = true } } }
+            }
+            .fullScreenCover(isPresented: $editing) { EditCameras() }
             .fullScreenCover(item: $full) { FullCamera(id: $0.id) }
         }
     }

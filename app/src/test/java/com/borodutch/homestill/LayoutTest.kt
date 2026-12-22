@@ -113,6 +113,20 @@ class LayoutTest {
         assertEquals(emptyList<String>(), favs(JSONObject("""{"favorites":"x"}""")))
     }
 
+    @Test fun cameraOrder() {
+        val cams = listOf("camera.a", "camera.b", "camera.c").map { Tile(it, it) }
+        fun ids(l: JSONObject?) = orderCameras(cams, l).map { it.id }
+        assertEquals(listOf("camera.a", "camera.b", "camera.c"), ids(null))
+        assertEquals(listOf("camera.a", "camera.b", "camera.c"), ids(JSONObject("""{"cameras":"x"}""")))
+        val l = JSONObject("""{"cameras":["camera.c","camera.zz"],"order":["area:b"]}""")
+        assertEquals(listOf("camera.c", "camera.a", "camera.b"), ids(l))
+        val saved = moveCamera(l, cams, "camera.b", 0)
+        assertEquals(listOf("camera.b", "camera.c", "camera.a", "camera.zz"), saved.strings("cameras"))
+        assertEquals("""{"cameras":["camera.c","camera.zz"]}""", resetLayout(l).toString()) // Reset Home layout keeps it
+        assertEquals(saved.strings("cameras"), importLayout(exportLayout(saved))?.strings("cameras"))
+        assertNull(importLayout("""{"cameras":"camera.a"}"""))
+    }
+
     private fun found(q: String, layout: String? = null) = search(arr(layout), q).map { r -> r.title + r.tiles.map { it.t.id } }
 
     @Test fun searchVectors() {
@@ -147,7 +161,7 @@ class LayoutTest {
         for (bad in listOf("[]", "\"layout\"", "not json", """{"hidden":"light.a2"}""", """{"tiles":{"area:a":"light.a1"}}""", """{"moved":{"light.a1":1}}"""))
             assertNull(bad, importLayout(bad))
         val empty = exportLayout(null)
-        assertEquals(JSONObject("""{"order":[],"hiddenRooms":[],"tiles":{},"moved":{},"hidden":[],"favorites":[]}""").m(), JSONObject(empty).m())
+        assertEquals(JSONObject("""{"order":[],"hiddenRooms":[],"tiles":{},"moved":{},"hidden":[],"favorites":[],"cameras":[]}""").m(), JSONObject(empty).m())
         assertEquals(arr(null), arrange(sections, importLayout(empty)))
         val l = JSONObject("""{"moved":{"light.b1":"area:a"},"tiles":{"area:a":["light.a1","light.b1"]},"favorites":["scene.s"]}""")
         val back = importLayout(exportLayout(l))

@@ -120,6 +120,34 @@ final class DemoUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Tilt up"].exists)
     }
 
+    /// Edit cameras reorders the Cameras tab; Start tab in Settings decides where the next launch opens; both survive it.
+    func testCameraOrderAndStartTab() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-signout", "1", "-server", "http://127.0.0.1:8124", "-user", "demo", "-pass", "demo-pass"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["switch.decorative_lights"].firstMatch.waitForExistence(timeout: 20), "starts on Home")
+        app.buttons["Settings"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start tab'")).firstMatch.tap()
+        app.cells.buttons["Cameras"].tap() // the menu's, not the tab
+        app.buttons["Done"].tap()
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        let demo = app.descendants(matching: .any)["camera.demo_camera"].firstMatch, gate = app.descendants(matching: .any)["camera.gate_camera"].firstMatch
+        XCTAssertTrue(demo.waitForExistence(timeout: 20), "starts on Cameras")
+        func demoFirst() -> Bool { (demo.frame.minY, demo.frame.minX) < (gate.frame.minY, gate.frame.minX) }
+        XCTAssertTrue(demoFirst(), "by name")
+        app.buttons["Edit cameras"].tap()
+        let up = app.buttons.matching(identifier: "Move up")
+        for i in stride(from: up.count - 1, to: 0, by: -1) { up.element(boundBy: i).tap() } // Gate, the last, to the top
+        app.buttons["Done"].tap()
+        XCTAssertTrue(demo.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(gate.waitForExistence(timeout: 20))
+        XCTAssertFalse(demo.exists && demoFirst(), "the saved order comes back")
+    }
+
     /// Stars in Edit home fill the Favorites tab (a hidden tile too; a locked lock still asks once); Reset keeps them;
     /// search finds the hidden tile on Home.
     func testFavoritesAndSearch() {

@@ -59,7 +59,7 @@ object Ha {
     private lateinit var app: Context
     private lateinit var prefs: SharedPreferences
     private lateinit var cacheFile: File
-    private lateinit var layoutPrefs: SharedPreferences // the phone's Home layout (kept when a session ends, deleted on sign-out) and light palette (kept)
+    private lateinit var layoutPrefs: SharedPreferences // the phone's Home layout and start tab (kept when a session ends, deleted on sign-out) and light palette (kept)
     private val main = Handler(Looper.getMainLooper())
     private val scope = MainScope()
     var cert by mutableStateOf<String?>(null); private set // KeyChain alias of the client certificate (mTLS); null = none
@@ -104,6 +104,7 @@ object Ha {
         cacheFile = File(app.filesDir, "home.json")
         layoutPrefs = app.getSharedPreferences("layout", Context.MODE_PRIVATE)
         layout = layoutPrefs.getString("layout", null)?.let { runCatching { JSONObject(it) }.getOrNull() } // broken = default
+        startTab = layoutPrefs.getString("startTab", null) ?: "home"
         palette = parsePalette(layoutPrefs.getString("palette", null))
         base = prefs.getString("base", null)
         refresh = prefs.getString("refresh", null)
@@ -237,7 +238,7 @@ object Ha {
             runCatching { c.newCall(Request.Builder().url("$b/auth/token").post(FormBody.Builder().add("token", r).add("action", "revoke").build()).build()).execute().close() } }
         close(); cacheFile.delete()
         val e = prefs.edit().clear(); if (why != null) e.putString("cert", cert); e.apply() // a session that ended keeps the certificate
-        if (why == null) saveLayout(null) // and the layout
+        if (why == null) { saveLayout(null); saveStartTab("home") } // and the layout and the start tab
         base = null; refresh = null; access = null; expiresAt = 0; user = ""; notice = why
         if (why == null) useCert(null)
         ents.clear(); pending.clear(); sections = emptyList(); cams = emptyList(); ptz = emptyMap(); reg = null; devArea = null; areas = null
@@ -248,6 +249,13 @@ object Ha {
     fun savePalette(p: List<String>) {
         palette = p
         layoutPrefs.edit().putString("palette", JSONArray(p).toString()).apply()
+    }
+
+    /** The tab the app opens on: home, favorites or cameras. */
+    var startTab by mutableStateOf("home"); private set
+    fun saveStartTab(t: String) {
+        startTab = t
+        layoutPrefs.edit().putString("startTab", t).apply()
     }
 
     /** Stores the Home layout at once; null deletes it (reset, sign-out). */

@@ -254,8 +254,8 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
 
 - Layout (stored as this JSON, both platforms; Android: its own SharedPreferences file `layout`, key `layout`; iOS:
   UserDefaults key `layout`, the JSON as a string), every field optional:
-  `{"order":[room keys],"hiddenRooms":[room keys],"tiles":{"<room key>":[entity ids]},"moved":{"<entity id>":"<room key>"},"hidden":[entity ids],"favorites":[entity ids]}`
-  (`favorites`: see "Favorites").
+  `{"order":[room keys],"hiddenRooms":[room keys],"tiles":{"<room key>":[entity ids]},"moved":{"<entity id>":"<room key>"},"hidden":[entity ids],"favorites":[entity ids],"cameras":[entity ids]}`
+  (`favorites`: see "Favorites"; `cameras`: the Cameras tab's order, see "Cameras screen").
   `moved` holds only tiles dragged out of their own room. A broken or missing layout = the default Home.
 - `arrange(sections, layout)` (pure, unit-tested; the editor and Home both draw from it) → rooms, each with key, title,
   `hidden` flag and tiles, each tile with `hidden` and `moved` flags:
@@ -278,18 +278,18 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
   - "Hide all devices" (confirm "Hide all devices?" / "Hide all"): `hidden` = the stored `hidden` ids, then every current
     tile id not already in it, in default order (sections first, then position within them). Rooms are not touched, so
     turning one tile's eye back on shows it in its room.
-  - "Show all devices" (confirm "Show all devices?" / "Show all"): delete `hidden` and `hiddenRooms`; order, moves and
-    favorites stay.
+  - "Show all devices" (confirm "Show all devices?" / "Show all"): delete `hidden` and `hiddenRooms`; order, moves,
+    favorites and cameras stay.
   - "Export layout": the system share sheet with a file `homestill-layout.json` holding the stored layout JSON with all
-    six fields present (empty when unset), so a file from either app imports on the other.
+    seven fields present (empty when unset), so a file from either app imports on the other.
   - "Import layout": the system file picker (any file type: providers label `.json` differently), then confirm "Replace
-    Home layout?" / "Replace" ("Your Home layout and favorites are replaced by the file's."). `importLayout(text)` (pure,
+    Home layout?" / "Replace" ("Your Home layout, favorites and camera order are replaced by the file's."). `importLayout(text)` (pure,
     unit-tested): the file must be a JSON object; each known field, when present, must have its type (`order`,
-    `hiddenRooms`, `hidden`, `favorites`: arrays of strings; `tiles`: an object of arrays of strings; `moved`: an object
+    `hiddenRooms`, `hidden`, `favorites`, `cameras`: arrays of strings; `tiles`: an object of arrays of strings; `moved`: an object
     of strings); unknown keys are ignored. Anything else shows "Not a Homestill layout" (snackbar/toast) and changes nothing.
     The stored layout becomes the file's known fields; a file whose ids aren't on this server is harmless (ids that are
     not current are kept and ignored, as always).
-  - "Reset Home layout" (confirm "Reset?", then delete the layout except `favorites`: resetting Home keeps the Favorites tab).
+  - "Reset Home layout" (confirm "Reset?", then delete the layout except `favorites` and `cameras`: resetting Home keeps the other tabs).
   Changes apply at once and are saved at once; there is no Cancel.
   The editor redraws from `arrange` on every change and on every Home Assistant update while it is open.
 - Saving edits the stored layout, never rebuilds it from what is shown:
@@ -300,8 +300,8 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
   - Eye toggles add to / remove from `hidden` or `hiddenRooms`; the star adds to the end of / removes from `favorites`.
 - The layout belongs to the phone: the app never sends it anywhere; only "Export layout" hands it to the share sheet
   when the user asks. Sign out deletes it; a session that ended keeps it.
-- Cameras keep Home Assistant's areas for pan/tilt (the layout never changes `ptzTargets`), and the Cameras tab is not
-  customizable.
+- Cameras keep Home Assistant's areas for pan/tilt (the layout never changes `ptzTargets`), and the Cameras tab
+  only has its own order ("Edit cameras").
 - Test vectors (both platforms test exactly these). Sections, in default order: `scenes` "Scenes" [scene.s];
   `area:a` "A" [light.a1 "One", light.a2 "Two", light.a4 "Four", sensor.a3 "Three"] (controls first);
   `area:b` "B" [light.b1 "B Lamp" shown as "Lamp"]; `other` "Other" [switch.o].
@@ -323,7 +323,7 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
   Import (`importLayout`): `{"hidden":["light.a2"],"x":1}` → `hidden:["light.a2"]` (unknown key dropped); `{}` → the
   empty layout; `[]`, `"layout"`, `not json`, `{"hidden":"light.a2"}`, `{"tiles":{"area:a":"light.a1"}}`,
   `{"moved":{"light.a1":1}}` → rejected. Export of the empty layout →
-  `{"order":[],"hiddenRooms":[],"tiles":{},"moved":{},"hidden":[],"favorites":[]}` (key order free), which imports back
+  `{"order":[],"hiddenRooms":[],"tiles":{},"moved":{},"hidden":[],"favorites":[],"cameras":[]}` (key order free), which imports back
   to the empty layout.
 
   Search, on `arrange` of the layout in the first column (none unless given):
@@ -355,7 +355,8 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
 ## Cameras screen
 
 - Bottom tabs "Home", "Favorites" and "Cameras" (the Cameras tab only when there is at least one camera; if the last
-  camera goes while it is open, Home shows and stays when cameras return; signing in again starts on Home).
+  camera goes while it is open, Home shows and stays when cameras return). The app opens on the *Start tab* (see Settings), and so
+  does signing in again; mid-session it stays on the tab it was on.
 - A vertical list of 16:9 cards, one per camera, name under each (a grid on wider windows: Android cards at least
   300 dp wide; iOS `columns(width, min: 320, floor: 1)`, so one column on iPhone and two or more on iPad). Cards on
   screen play live, muted, at once:
@@ -372,6 +373,11 @@ is not shown, the snapshot is drawn before a sync) keeps its place and its hidde
     retry restored. Coming back to the foreground does the same; in the background nothing plays.
   - Snapshot: `<base>` + `attributes.entity_picture` (it carries a `token=` query; no auth header). It may answer 500
     (some cameras can't make stills): then there's no poster.
+- Order: by name until the user changes it. `orderCameras(cameras, layout)` (pure, unit-tested; iOS `Ha.ordered`) → the ids in the
+  layout's `cameras` that are current, in that order, then the rest by name (a new camera lands at the end). A pencil in
+  the top bar ("Edit cameras", only with two or more cameras) opens the same full screen as "Edit favorites", without the star: move
+  up / move down, iOS rows also drag. Moving saves `cameras` = every current camera in the new order, followed by the stored ids that are not
+  current. Vector: cameras a, b, c with `cameras:["c","zz"]` → c, a, b; moving b to the top saves [b, c, a, zz].
 - Cards scrolled off screen stop their player. `unavailable` camera: dimmed card "Unavailable", no player.
 - Tap a card → full-screen live view of that camera (black background, aspect-fit, pinch to zoom, rotates to landscape on a phone (Android: not on a tablet or an unfolded foldable,
   or in split screen, which keep their orientation),
@@ -406,7 +412,10 @@ landscape turn is phone-only, above).
 
 - Server URL, signed-in user name (`auth/current_user`), app version, "Send feedback…" (see Feedback), "Privacy policy" (opens
   https://homestill.app/privacy/ in the browser; Google Play wants the policy linked inside the app), "Sign out".
-  Nothing else.
+- "Start tab": Home (default), Favorites or Cameras, the tab a fresh launch opens on (Cameras opens Home while there is no camera).
+  Stored on the phone (key `startTab`: `home`, `favorites`, `cameras`; not in the exported layout); sign out resets it, a
+  session that ended keeps it.
+- Nothing else.
 
 ## Feedback
 

@@ -343,6 +343,19 @@ import XCTest
         XCTAssertEqual(found("zzz"), "")
     }
 
+    func testCameraOrder() {
+        let cams = ["camera.a", "camera.b", "camera.c"].map { Tile(id: $0, name: $0, s: "idle", full: $0) }
+        func ids(_ l: Homestill.Layout) -> [String] { Ha.ordered(cams, l).map(\.id) }
+        XCTAssertEqual(ids(Layout()), ["camera.a", "camera.b", "camera.c"])
+        var l = Layout.parse(#"{"cameras":["camera.c","camera.zz"],"order":["area:b"]}"#)
+        XCTAssertEqual(ids(l), ["camera.c", "camera.a", "camera.b"])
+        XCTAssertEqual(l.reset, Homestill.Layout(cameras: ["camera.c", "camera.zz"]), "Reset Home layout keeps it")
+        l.moveCamera("camera.b", to: 0, cams)
+        XCTAssertEqual(l.cameras, ["camera.b", "camera.c", "camera.a", "camera.zz"])
+        XCTAssertEqual(Layout.imported(l.exported), l)
+        XCTAssertNil(Layout.imported(Data(#"{"cameras":"camera.a"}"#.utf8)))
+    }
+
     func testBrokenLayoutIsTheDefault() {
         XCTAssertEqual(Layout.parse("not json"), Layout())
         XCTAssertEqual(Layout.parse(#"{"order":5}"#), Layout())
@@ -423,7 +436,7 @@ import XCTest
             XCTAssertNil(imp(bad), bad)
         }
         let empty = try XCTUnwrap(JSONSerialization.jsonObject(with: Layout().exported) as? NSDictionary)
-        XCTAssertEqual(empty, ["order": [], "hiddenRooms": [], "tiles": [:], "moved": [:], "hidden": [], "favorites": []] as NSDictionary)
+        XCTAssertEqual(empty, ["order": [], "hiddenRooms": [], "tiles": [:], "moved": [:], "hidden": [], "favorites": [], "cameras": []] as NSDictionary)
         XCTAssertEqual(Layout.imported(Layout().exported), Layout())
         let l = Layout(tiles: ["area:a": ["light.a1", "light.b1"]], moved: ["light.b1": "area:a"], favorites: ["scene.s"])
         XCTAssertEqual(Layout.imported(l.exported), l)

@@ -21,7 +21,7 @@ import UniformTypeIdentifiers
 }
 
 struct Root: View {
-    @State private var tab = Hooks.string("tab") ?? "home"
+    @State private var tab = Hooks.string("tab") ?? ha.startTab
 
     var body: some View {
         Group {
@@ -36,7 +36,7 @@ struct Root: View {
                 .onChange(of: ha.cameras.isEmpty) { _, none in if none && tab == "cameras" { tab = "home" } } // no jump back later
             }
         }
-        .onChange(of: ha.signedIn) { _, s in if !s { tab = "home" } } // signing in again starts on Home
+        .onChange(of: ha.signedIn) { _, s in if !s { tab = ha.startTab } } // signing in again starts there too
         // one unlock confirm for Home and Favorites
         .alert(ha.unlockAsk.map { "Unlock \($0.name)?" } ?? "", isPresented: Binding { ha.unlockAsk != nil } set: { if !$0 { ha.unlockAsk = nil } }) {
             Button("Unlock", role: .destructive) { if let t = ha.unlockAsk { ha.unlock(t) } }
@@ -146,6 +146,9 @@ struct SettingsView: View {
                 LabeledContent("Server", value: ha.base ?? "")
                 LabeledContent("User", value: ha.userName ?? "…")
                 LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                Picker("Start tab", selection: Bindable(ha).startTab) {
+                    ForEach(["home", "favorites", "cameras"], id: \.self) { Text($0.capitalized) }
+                }
                 Button("Send feedback…") { dismiss(); Feedback.send() } // Root's toast then shows once, iPad's form sheet included
                 Link("Privacy policy", destination: URL(string: "https://homestill.app/privacy/")!)
                 Button("Sign out", role: .destructive) { dismiss(); ha.signOut() }

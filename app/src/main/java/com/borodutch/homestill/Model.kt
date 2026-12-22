@@ -175,8 +175,9 @@ fun toggle(layout: JSONObject?, field: String, id: String): JSONObject {
     return l.put(field, JSONArray(if (id in list) list.filter { it != id } else list + id))
 }
 
-/** "Reset Home layout": the layout without the user's Home changes; only `favorites` is kept (null = nothing left). */
-fun resetLayout(layout: JSONObject?): JSONObject? = layout?.optJSONArray("favorites")?.let { JSONObject().put("favorites", it) }
+/** "Reset Home layout": the layout without the user's Home changes; only `favorites` and `cameras` are kept (null = nothing left). */
+fun resetLayout(layout: JSONObject?): JSONObject? = JSONObject()
+    .apply { for (k in listOf("favorites", "cameras")) layout?.optJSONArray(k)?.let { put(k, it) } }.takeIf { it.length() > 0 }
 
 /** "Hide all devices": the stored `hidden`, then every current tile id not in it, in default order. Rooms are untouched. */
 fun hideAll(layout: JSONObject?, sections: List<Section>): JSONObject {
@@ -184,12 +185,12 @@ fun hideAll(layout: JSONObject?, sections: List<Section>): JSONObject {
     return l.put("hidden", JSONArray((l.strings("hidden") + sections.flatMap { s -> s.tiles.map { it.id } }).distinct()))
 }
 
-/** "Show all devices": no hidden tiles or rooms; order, moves and favorites stay. */
+/** "Show all devices": no hidden tiles or rooms; order, moves, favorites and cameras stay. */
 fun showAll(layout: JSONObject?): JSONObject = copy(layout).apply { remove("hidden"); remove("hiddenRooms") }
 
-private val LAYOUT_KEYS = listOf("order", "hiddenRooms", "tiles", "moved", "hidden", "favorites")
+private val LAYOUT_KEYS = listOf("order", "hiddenRooms", "tiles", "moved", "hidden", "favorites", "cameras")
 
-/** "Export layout": the layout with all six fields present, so either app imports it. */
+/** "Export layout": the layout with all seven fields present, so either app imports it. */
 fun exportLayout(layout: JSONObject?): String = copy(layout).apply {
     for (k in LAYOUT_KEYS) if (!has(k)) put(k, if (k == "tiles" || k == "moved") JSONObject() else JSONArray())
 }.toString()
@@ -234,6 +235,20 @@ fun moveFavorite(layout: JSONObject?, sections: List<Section>, id: String, index
     ids.add(index.coerceIn(0, ids.size), id)
     val current = sections.flatMap { s -> s.tiles.map { it.id } }.toSet()
     return l.put("favorites", JSONArray(ids + l.strings("favorites").filter { it !in current }))
+}
+
+/** SPEC "Cameras screen": [cams] (by name) in the user's order: the ids in `cameras` first, then the rest. */
+fun orderCameras(cams: List<Tile>, layout: JSONObject?): List<Tile> {
+    val first = layout?.strings("cameras").orEmpty().distinct().mapNotNull { id -> cams.firstOrNull { it.id == id } }
+    return first + (cams - first.toSet())
+}
+
+/** Saves camera [id] at [index]: every current camera in the new order, then the stored ids that are not current. */
+fun moveCamera(layout: JSONObject?, cams: List<Tile>, id: String, index: Int): JSONObject {
+    val l = copy(layout)
+    val ids = orderCameras(cams, l).map { it.id }.filter { it != id }.toMutableList()
+    ids.add(index.coerceIn(0, ids.size), id)
+    return l.put("cameras", JSONArray(ids + l.strings("cameras").filter { s -> cams.none { it.id == s } }))
 }
 
 fun buildCameras(ents: Map<String, Ent>, reg: Map<String, Reg>): List<Tile> =

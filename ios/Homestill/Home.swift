@@ -94,35 +94,54 @@ struct TileGrid: View {
     }
 }
 
-/// "Edit favorites": reorder (drag or the arrows) and unstar; saves on every change.
+/// "Edit favorites": reorder and unstar.
 struct EditFavorites: View {
+    var body: some View {
+        EditList(title: "Edit favorites", tiles: Ha.favorites(ha.home, ha.layout), empty: "No favorites yet",
+                 move: { id, i in ha.edit { $0.moveFavorite(id, to: i, ha.home) } }) { t in
+            Button("Remove from favorites", systemImage: "star.fill") { ha.edit { $0.toggle(\.favorites, t.id) } }
+                .foregroundStyle(.tint).accessibilityIdentifier("star " + t.id)
+        }
+    }
+}
+
+/// "Edit cameras": reorder.
+struct EditCameras: View {
+    var body: some View {
+        EditList(title: "Edit cameras", tiles: Ha.ordered(ha.cameras, ha.layout), empty: "No cameras",
+                 move: { id, i in ha.edit { $0.moveCamera(id, to: i, ha.cameras) } }) { _ in EmptyView() }
+    }
+}
+
+/// A full-screen list to reorder (drag or the arrows), with `more` at the end of each row; saves on every change.
+struct EditList<More: View>: View {
+    let title: String, tiles: [Tile], empty: String
+    let move: (String, Int) -> Void
+    @ViewBuilder let more: (Tile) -> More
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let favs = Ha.favorites(ha.home, ha.layout)
         NavigationStack {
             List {
-                ForEach(Array(favs.enumerated()), id: \.element.id) { i, t in
+                ForEach(Array(tiles.enumerated()), id: \.element.id) { i, t in
                     HStack(spacing: 12) {
                         Image(systemName: TileView.icon(t)).foregroundStyle(.secondary).frame(width: 28)
                         Text(t.name).lineLimit(1)
                         Spacer()
-                        Button("Move up", systemImage: "chevron.up") { ha.edit { $0.moveFavorite(t.id, to: i - 1, ha.home) } }.disabled(i == 0)
-                        Button("Move down", systemImage: "chevron.down") { ha.edit { $0.moveFavorite(t.id, to: i + 1, ha.home) } }
-                            .disabled(i == favs.count - 1)
-                        Button("Remove from favorites", systemImage: "star.fill") { ha.edit { $0.toggle(\.favorites, t.id) } }
-                            .foregroundStyle(.tint).accessibilityIdentifier("star " + t.id)
+                        Button("Move up", systemImage: "chevron.up") { move(t.id, i - 1) }.disabled(i == 0)
+                        Button("Move down", systemImage: "chevron.down") { move(t.id, i + 1) }.disabled(i == tiles.count - 1)
+                        more(t)
                     }
                     .labelStyle(.iconOnly).buttonStyle(.borderless)
                 }
                 .onMove { from, to in
                     guard let f = from.first else { return }
-                    ha.edit { $0.moveFavorite(favs[f].id, to: to > f ? to - 1 : to, ha.home) }
+                    move(tiles[f].id, to > f ? to - 1 : to)
                 }
             }
             .environment(\.editMode, .constant(.active))
-            .overlay { if favs.isEmpty { ContentUnavailableView("No favorites yet", systemImage: "star") } }
-            .navigationTitle("Edit favorites").navigationBarTitleDisplayMode(.inline)
+            .overlay { if tiles.isEmpty { ContentUnavailableView(empty, systemImage: "star") } }
+            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
@@ -181,7 +200,7 @@ struct EditHome: View {
             .alert("Replace Home layout?", isPresented: Binding { imported != nil } set: { if !$0 { imported = nil } }) {
                 Button("Replace", role: .destructive) { if let l = imported { ha.edit { $0 = l } } }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text("Your Home layout and favorites are replaced by the file's.") }
+            } message: { Text("Your Home layout, favorites and camera order are replaced by the file's.") }
             .alert("Reset?", isPresented: $askReset) {
                 Button("Reset", role: .destructive) { ha.edit { $0 = $0.reset } }
                 Button("Cancel", role: .cancel) {}
@@ -387,6 +406,7 @@ struct TileView: View {
         case "button", "input_button": return "button.programmable"
         case "scene": return "sparkles"
         case "script": return "scroll"
+        case "camera": return "video.fill"
         case "siren": return "light.beacon.max.fill"
         case "remote": return "av.remote.fill"
         case "valve": return "spigot.fill"

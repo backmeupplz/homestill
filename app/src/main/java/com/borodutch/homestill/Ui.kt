@@ -110,7 +110,7 @@ fun Root() {
     // saveable: also kept if the activity is ever recreated (fold, resize and rotation don't recreate it, see the manifest)
     var settings by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
-    var tab by rememberSaveable { mutableStateOf("home") } // home, favorites, cameras
+    var tab by rememberSaveable { mutableStateOf(Ha.startTab) } // home, favorites, cameras
     var query by rememberSaveable { mutableStateOf<String?>(null) } // Home's search; null = not searching
     var focusSearch by remember { mutableStateOf(false) } // set by the magnifier: the field takes focus once
     var full by rememberSaveable { mutableStateOf<String?>(null) }
@@ -121,11 +121,15 @@ fun Root() {
     val favs = favorites(Ha.sections, Ha.layout)
     val q = query.takeIf { shown == "home" }
     val live = Ha.status == Status.Live // offline, an empty list may only mean "not synced yet": no empty text then
-    LaunchedEffect(Ha.cams.isEmpty()) { if (Ha.cams.isEmpty() && tab == "cameras") tab = "home" } // no jump back when they return
+    LaunchedEffect(Ha.cams.isEmpty()) { if (Ha.cams.isEmpty() && tab == "cameras") { tab = "home"; editing = false } } // no jump back when they return
     when {
         full != null -> { BackHandler { full = null }; FullCamera(full!!) { full = null } }
         settings -> { BackHandler { settings = false }; Settings { settings = false } }
-        editing -> { BackHandler { editing = false }; if (shown == "favorites") EditFavorites { editing = false } else EditHome { editing = false } }
+        editing -> { BackHandler { editing = false }; when (shown) {
+            "favorites" -> EditFavorites { editing = false }
+            "cameras" -> EditCameras { editing = false }
+            else -> EditHome { editing = false }
+        } }
         // wide windows: a rail at the start instead of the bottom bar, around the same Scaffold, so the tabs keep their state
         else -> Row(Modifier.fillMaxSize()) {
             if (wide) NavigationRail(windowInsets = Bars.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)) {
@@ -151,6 +155,7 @@ fun Root() {
                                 IconButton({ editing = true }) { Icon(Ic.Edit, "Edit home") }
                             }
                             if (shown == "favorites" && favs.isNotEmpty()) IconButton({ editing = true }) { Icon(Ic.Edit, "Edit favorites") }
+                            if (shown == "cameras" && Ha.cams.size > 1) IconButton({ editing = true }) { Icon(Ic.Edit, "Edit cameras") }
                             if (!wide) IconButton({ sendFeedback(ctx) }) { Icon(Ic.Feedback, "Send feedback") }
                             IconButton({ settings = true }) { Icon(Ic.Settings, "Settings") }
                         })
@@ -389,6 +394,7 @@ fun icon(d: String, s: String, a: JSONObject) = when (d) {
     "lawn_mower" -> Ic.Grass
     "alarm_control_panel" -> Ic.Shield
     "siren" -> Ic.Bell
+    "camera" -> Ic.Camera
     "number", "input_number" -> Ic.Tune
     "select", "input_select" -> Ic.List
     "weather" -> Ic.Cloud
@@ -707,6 +713,9 @@ fun Settings(onBack: () -> Unit) {
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).readable()) { // a short split screen can cut it
             for ((k, v) in listOf("Server" to Ha.base.orEmpty(), "Signed in as" to Ha.user, "Version" to version.orEmpty()))
                 ListItem(headlineContent = { Text(v) }, overlineContent = { Text(k) })
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                Picker("Start tab", Ha.startTab, listOf("home", "favorites", "cameras"), { it.replaceFirstChar { c -> c.uppercase() } }) { Ha.saveStartTab(it) }
+            }
             val uri = LocalUriHandler.current
             TextButton({ sendFeedback(ctx) }, Modifier.padding(horizontal = 8.dp)) { Text("Send feedback…") }
             TextButton({ uri.openUri("https://homestill.app/privacy/") }, Modifier.padding(horizontal = 8.dp)) { Text("Privacy policy") }
@@ -867,7 +876,7 @@ fun EditHome(onBack: () -> Unit) {
         val (title, text, button) = when (a) {
             "hide" -> Triple("Hide all devices?", "Turn a device's eye back on to show it on Home.", "Hide all")
             "show" -> Triple("Show all devices?", "Every hidden device and room shows on Home again.", "Show all")
-            "import" -> Triple("Replace Home layout?", "Your Home layout and favorites are replaced by the file's.", "Replace")
+            "import" -> Triple("Replace Home layout?", "Your Home layout, favorites and camera order are replaced by the file's.", "Replace")
             else -> Triple("Reset?", "Home goes back to how Home Assistant arranges it.", "Reset")
         }
         AlertDialog({ ask = null }, title = { Text(title) }, text = { Text(text) },
@@ -891,31 +900,42 @@ fun shareLayout(context: Context) {
     context.startActivity(Intent.createChooser(send, "Export layout"))
 }
 
-/** "Edit favorites": a row per favorite to reorder or unstar; every change is saved at once. */
+/** "Edit favorites": a row per favorite to reorder or unstar. */
 @Composable
-fun EditFavorites(onBack: () -> Unit) {
-    val favs = favorites(Ha.sections, Ha.layout)
+fun EditFavorites(onBack: () -> Unit) = EditList("Edit favorites", favorites(Ha.sections, Ha.layout), "No favorites yet", onBack,
+    { id, i -> moveFavorite(Ha.layout, Ha.sections, id, i) }) { t, save ->
+    IconButton({ save(toggle(Ha.layout, "favorites", t.id)) }) {
+        Icon(Ic.Star, "Remove ${t.name} from favorites", tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** "Edit cameras": a row per camera to reorder. */
+@Composable
+fun EditCameras(onBack: () -> Unit) = EditList("Edit cameras", orderCameras(Ha.cams, Ha.layout), "", onBack, { id, i -> moveCamera(Ha.layout, Ha.cams, id, i) })
+
+/** A full screen of [tiles] with move up / move down buttons, then [more]; every change is saved at once. */
+@Composable
+fun EditList(title: String, tiles: List<Tile>, empty: String, onBack: () -> Unit, move: (String, Int) -> JSONObject,
+    more: @Composable (Tile, save: (JSONObject?) -> Unit) -> Unit = { _, _ -> }) {
     val list = rememberLazyListState()
     /** Saves a change; the view stays where it is (the list would otherwise follow its first row when that row moves down). */
     fun save(l: JSONObject?) {
         list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
         Ha.saveLayout(l)
     }
-    Scaffold(contentWindowInsets = Bars, topBar = { TopAppBar(title = { Text("Edit favorites") }, navigationIcon = { IconButton(onBack) { Icon(Ic.Back, "Done") } }, windowInsets = Bars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)) }) { pad ->
-        if (favs.isEmpty()) Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("No favorites yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Scaffold(contentWindowInsets = Bars, topBar = { TopAppBar(title = { Text(title) }, navigationIcon = { IconButton(onBack) { Icon(Ic.Back, "Done") } }, windowInsets = Bars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)) }) { pad ->
+        if (tiles.isEmpty()) Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(empty, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         ReadableList(pad, list) {
-            itemsIndexed(favs, key = { _, t -> t.id }) { i, t ->
+            itemsIndexed(tiles, key = { _, t -> t.id }) { i, t ->
                 val e = Ha.ents[t.id]
                 Row(Modifier.animateItem().fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon(domain(t.id), e?.s.orEmpty(), e?.a ?: JSONObject()), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(t.name, Modifier.weight(1f).padding(start = 16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    IconButton({ save(moveFavorite(Ha.layout, Ha.sections, t.id, i - 1)) }, enabled = i > 0) { Icon(Ic.ArrowUp, "Move ${t.name} up") }
-                    IconButton({ save(moveFavorite(Ha.layout, Ha.sections, t.id, i + 1)) }, enabled = i < favs.size - 1) { Icon(Ic.ArrowDown, "Move ${t.name} down") }
-                    IconButton({ save(toggle(Ha.layout, "favorites", t.id)) }) {
-                        Icon(Ic.Star, "Remove ${t.name} from favorites", tint = MaterialTheme.colorScheme.primary)
-                    }
+                    IconButton({ save(move(t.id, i - 1)) }, enabled = i > 0) { Icon(Ic.ArrowUp, "Move ${t.name} up") }
+                    IconButton({ save(move(t.id, i + 1)) }, enabled = i < tiles.size - 1) { Icon(Ic.ArrowDown, "Move ${t.name} down") }
+                    more(t, ::save)
                 }
             }
         }
